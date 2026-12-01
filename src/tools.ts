@@ -1,5 +1,5 @@
 import { z, ZodRawShape } from "zod";
-import type { SakooCloudClient, EnvVar } from "@sakoocloud/sdk";
+import type { SakooCloudClient, EnvVar, BackupSchedule, EstimatePriceInput } from "@sakoocloud/sdk";
 import { domainToASCII } from "node:url";
 import { redactEnvValue, redactLogLine } from "./security.js";
 
@@ -206,7 +206,7 @@ const listApps: ToolDefinition = {
 const createApp: ToolDefinition = {
   name: "sakoocloud_create_app",
   description:
-    "Create a new SakooCloud app. cpu_limit/memory_limit MUST be a matching pair from a defined instance tier — call sakoocloud_get_tiers with type='app' and use one tier's exact cpu/mem. Never invent custom values (e.g. 1400m / 2560Mi); off-tier sizes are rejected. Omit both to get the smallest tier default.",
+    "Create a new SakooCloud app. Billing is pay-as-you-go: CPU/RAM/disk are charged hourly from the wallet. cpu_limit/memory_limit take ANY size as a pair (e.g. 500m + 1Gi, or 1500m + 1536Mi); the API rounds an off-grid size UP to the next step. Call sakoocloud_get_priced_tiers(kind='app') for the priced presets and bounds, and sakoocloud_estimate_price first to show the user the price. Omit both to get the smallest default.",
   inputSchema: {
     project_id: z.string(),
     name: z.string(),
@@ -215,11 +215,11 @@ const createApp: ToolDefinition = {
     cpu_limit: z
       .string()
       .optional()
-      .describe("Must equal a tier's cpu from sakoocloud_get_tiers(type='app'). Pair with the SAME tier's memory_limit."),
+      .describe("CPU limit, e.g. '500m' or '1'. Any size; rounded UP to the next step. Set together with memory_limit."),
     memory_limit: z
       .string()
       .optional()
-      .describe("Must equal the SAME tier's mem from sakoocloud_get_tiers(type='app'). Pair with that tier's cpu_limit."),
+      .describe("Memory limit, e.g. '512Mi' or '1Gi'. Any size; rounded UP to the next step. Set together with cpu_limit."),
     root_dir: z.string().optional(),
   },
   handler: async (client, args) => {
@@ -247,7 +247,8 @@ const getApp: ToolDefinition = {
 
 const updateApp: ToolDefinition = {
   name: "sakoocloud_update_app",
-  description: "Update an SakooCloud app configuration",
+  description:
+    "Update an SakooCloud app configuration. cpu_limit/memory_limit take any size (rounded UP to the next step); replicas multiply the CPU and RAM bill. Call sakoocloud_estimate_price with resize_resource_id=<app_id> first to show the price change.",
   inputSchema: {
     app_id: z.string(),
     cpu_limit: z.string().optional(),
@@ -710,7 +711,7 @@ const getDatabaseVersions: ToolDefinition = {
 const createDatabase: ToolDefinition = {
   name: "sakoocloud_create_database",
   description:
-    "Create a new SakooCloud database. cpu_limit/memory_limit MUST be a matching pair from a defined instance tier — call sakoocloud_get_tiers with type='database' and use one tier's exact cpu/mem. Never invent custom values; off-tier sizes are rejected. Omit both to get the smallest tier default.",
+    "Create a new SakooCloud database. Billing is pay-as-you-go: CPU/RAM/disk and stored backups are charged hourly from the wallet. cpu_limit/memory_limit take ANY size as a pair, at or above the engine's minimum (rounded UP to the next step). Call sakoocloud_get_priced_tiers(kind='database', engine=<type>) for the priced presets and engine minimums, and sakoocloud_estimate_price first to show the user the price. Automatic backups are ON by default (daily, 3 days) and billed per GB stored after a free allowance; set backup_schedule=null to turn them off. Omit cpu/memory to get the smallest default.",
   inputSchema: {
     project_id: z.string(),
     name: z.string(),
@@ -720,12 +721,24 @@ const createDatabase: ToolDefinition = {
     cpu_limit: z
       .string()
       .optional()
-      .describe("Must equal a tier's cpu from sakoocloud_get_tiers(type='database'). Pair with the SAME tier's memory_limit."),
+      .describe("CPU limit, e.g. '500m' or '1'. Any size at or above the engine minimum; rounded UP. Set together with memory_limit."),
     memory_limit: z
       .string()
       .optional()
-      .describe("Must equal the SAME tier's mem from sakoocloud_get_tiers(type='database'). Pair with that tier's cpu_limit."),
+      .describe("Memory limit, e.g. '512Mi' or '1Gi'. Any size at or above the engine minimum; rounded UP. Set together with cpu_limit."),
     replica_set: z.boolean().optional(),
+    backup_schedule: z
+      .enum(["0 * * * *", "0 */12 * * *", "0 2 * * *", "0 2 * * 0", "0 2 1 * *"])
+      .nullable()
+      .optional()
+      .describe("Automatic-backup cron (UTC): hourly, every 12h, daily, weekly, monthly. null = no automatic backups. Omitted = daily at 02:00, billed per GB stored."),
+    backup_retention_days: z
+      .number()
+      .int()
+      .min(1)
+      .max(30)
+      .optional()
+      .describe("Days of backup retention, 1-30. More days = more stored GB = higher bill. Omitted = 3."),
   },
   handler: async (client, args) => {
     const { project_id, ...input } = args as {
@@ -737,6 +750,8 @@ const createDatabase: ToolDefinition = {
       cpu_limit?: string;
       memory_limit?: string;
       replica_set?: boolean;
+      backup_schedule?: BackupSchedule | null;
+      backup_retention_days?: number;
     };
     return client.createDatabase(project_id, input);
   },
@@ -753,7 +768,8 @@ const getDatabase: ToolDefinition = {
 
 const updateDatabase: ToolDefinition = {
   name: "sakoocloud_update_database",
-  description: "Update an SakooCloud database configuration",
+  description:
+    "Update an SakooCloud database configuration. cpu_limit/memory_limit take any size at or above the engine minimum (rounded UP); storage only grows. Call sakoocloud_estimate_price with resize_resource_id=<db_id> first to show the price change.",
   inputSchema: {
     db_id: z.string(),
     storage_gb: z.number().optional(),
@@ -848,10 +864,10 @@ const restoreBackup: ToolDefinition = {
 const setBackupSchedule: ToolDefinition = {
   name: "sakoocloud_set_backup_schedule",
   description:
-    "Set or clear an SakooCloud database's automatic backup schedule. schedule is a cron expression (e.g. '0 3 * * *'), or null to disable.",
+    "Set or clear an SakooCloud database's automatic backup schedule. schedule must be one of the supported crons (UTC): '0 * * * *' hourly, '0 */12 * * *' every 12h, '0 2 * * *' daily, '0 2 * * 0' weekly, '0 2 1 * *' monthly — or null to disable. Stored backups are billed per GB after a free allowance, so a shorter interval costs more.",
   inputSchema: {
     db_id: z.string(),
-    schedule: z.string().nullable(),
+    schedule: z.enum(["0 * * * *", "0 */12 * * *", "0 2 * * *", "0 2 * * 0", "0 2 1 * *"]).nullable(),
   },
   handler: async (client, args) => {
     return client.setBackupSchedule(args.db_id as string, args.schedule as string | null);
@@ -1013,15 +1029,15 @@ const getTemplate: ToolDefinition = {
 const deployTemplate: ToolDefinition = {
   name: "sakoocloud_deploy_template",
   description:
-    "Deploy an SakooCloud one-click app template. If you override sizing, app_cpu/app_memory must be a matching pair from sakoocloud_get_tiers(type='app') and db_cpu/db_memory a pair from sakoocloud_get_tiers(type='database'). Never invent custom values — off-tier overrides are rejected. Omit them to use the template's declared defaults.",
+    "Deploy an SakooCloud one-click app template. If you override sizing, app_cpu/app_memory and db_cpu/db_memory are pairs of ANY size (rounded UP to the next step; the database also has an engine minimum) — see sakoocloud_get_priced_tiers and sakoocloud_estimate_price for prices. Omit them to use the template's declared defaults.",
   inputSchema: {
     slug: z.string(),
     project_id: z.string(),
     app_name: z.string(),
-    app_cpu: z.string().optional().describe("Override: must equal a tier's cpu from sakoocloud_get_tiers(type='app'), paired with app_memory."),
-    app_memory: z.string().optional().describe("Override: must equal the SAME app tier's mem, paired with app_cpu."),
-    db_cpu: z.string().optional().describe("Override: must equal a tier's cpu from sakoocloud_get_tiers(type='database'), paired with db_memory."),
-    db_memory: z.string().optional().describe("Override: must equal the SAME db tier's mem, paired with db_cpu."),
+    app_cpu: z.string().optional().describe("Override: app CPU, e.g. '500m'. Any size; set together with app_memory."),
+    app_memory: z.string().optional().describe("Override: app memory, e.g. '1Gi'. Any size; set together with app_cpu."),
+    db_cpu: z.string().optional().describe("Override: database CPU, e.g. '500m'. Any size at or above the engine minimum; set together with db_memory."),
+    db_memory: z.string().optional().describe("Override: database memory, e.g. '1Gi'. Any size at or above the engine minimum; set together with db_cpu."),
     variables: z.record(z.string()).optional(),
   },
   handler: async (client, args) => {
@@ -1077,18 +1093,111 @@ const getDatabaseMetrics: ToolDefinition = {
 const getTiers: ToolDefinition = {
   name: "sakoocloud_get_tiers",
   description:
-    "Get the available resource sizing tiers (CPU/memory presets) for apps or databases. Use before create/update to pick valid cpu_limit/memory_limit values.",
+    "Get the unpriced CPU/memory size presets for apps or databases. Prefer sakoocloud_get_priced_tiers, which adds prices, engine minimums and what the account can pick right now.",
   inputSchema: {
     type: z.enum(["app", "database"]),
   },
   handler: async (client, args) => client.getTiers(args.type as "app" | "database"),
 };
 
-// Billing (READ-ONLY — plan changes, add-on purchases, and wallet top-ups are intentionally
-// NOT exposed to AI tools; send the human to the dashboard for those).
+// Billing is pay-as-you-go since 2026-12-01: a feature package (fp-start, fp-dev, fp-pro,
+// fp-business) plus hourly CPU/RAM/disk/backup charges from the wallet. Everything below is
+// READ-ONLY — package switches, wallet top-ups and budget changes are intentionally NOT exposed to
+// AI tools; send the human to the dashboard for those. Every money figure comes from the API.
+const sizeKind = z.enum(["app", "database"]);
+
+const getPricedTiers: ToolDefinition = {
+  name: "sakoocloud_get_priced_tiers",
+  description:
+    "Priced size presets (CPU/memory) for apps or databases: monthly/daily/hourly Toman per preset, which presets are locked (engine minimum or over quota), slider steps for custom sizes, the per-unit prices (CPU, RAM, disk, backup GB) and the size floors/ceilings. Pass engine for a database and project_id to check against that project owner's quota.",
+  inputSchema: {
+    kind: sizeKind,
+    engine: z.string().optional().describe("Database engine, e.g. 'postgres' — its boot minimums lock the small presets."),
+    project_id: resourceId.optional().describe("Project whose owner's quota decides the over-quota locks."),
+  },
+  handler: async (client, args) =>
+    client.getPricedTiers(args.kind as "app" | "database", {
+      engine: args.engine as string | undefined,
+      projectId: args.project_id as string | undefined,
+    }),
+};
+
+const getPublicTiers: ToolDefinition = {
+  name: "sakoocloud_get_public_tiers",
+  description:
+    "Public SakooCloud price list for apps or databases (no account state, no quota locks): presets with Toman prices and the per-unit prices for custom sizes. Use it to answer 'how much does X cost'.",
+  inputSchema: {
+    kind: sizeKind,
+    engine: z.string().optional().describe("Database engine, e.g. 'postgres'."),
+  },
+  handler: async (client, args) => client.getPublicTiers(args.kind as "app" | "database", args.engine as string | undefined),
+};
+
+const estimateInput = {
+  kind: sizeKind,
+  cpu_milli: z.number().int().min(0).max(1_000_000).optional().describe("CPU in millicores, e.g. 500 = 0.5 vCPU. Rounded UP to the next step."),
+  memory_mi: z.number().int().min(0).max(1_048_576).optional().describe("Memory in MiB, e.g. 1024 = 1 GiB. Rounded UP to the next step."),
+  disk_gb: z.number().int().min(0).max(100_000).optional().describe("Disk in GB. Databases: the data disk. Apps: 0 = stateless."),
+  replicas: z.number().int().min(0).max(1000).optional().describe("Fixed replica count; CPU and RAM are billed per replica."),
+  autoscale_min: z.number().int().min(0).max(100).optional().describe("Autoscale min replicas (send with autoscale_max)."),
+  autoscale_max: z.number().int().min(0).max(100).optional().describe("Autoscale max replicas (send with autoscale_min)."),
+  db_type: z.string().optional().describe("Database engine, e.g. 'postgres' — selects the engine minimums."),
+  backup: z
+    .enum(["off", "daily", "12h", "weekly", "monthly", "advanced"])
+    .optional()
+    .describe("Database automatic-backup schedule ('advanced' prices as hourly). Omitted = the create default (daily, 3 days)."),
+  backup_keep: z.number().int().min(1).max(30).optional().describe("Days of backup retention, 1-30."),
+};
+
+function toEstimateInput(args: Record<string, unknown>): EstimatePriceInput {
+  const min = args.autoscale_min as number | undefined;
+  const max = args.autoscale_max as number | undefined;
+  if ((min === undefined) !== (max === undefined)) throw new Error("autoscale_min and autoscale_max must be sent together.");
+  return {
+    kind: args.kind as "app" | "database",
+    cpuMilli: args.cpu_milli as number | undefined,
+    memoryMi: args.memory_mi as number | undefined,
+    diskGb: args.disk_gb as number | undefined,
+    replicas: args.replicas as number | undefined,
+    autoscale: min !== undefined && max !== undefined ? { min, max } : undefined,
+    dbType: args.db_type as string | undefined,
+    backup: args.backup as EstimatePriceInput["backup"],
+    backupKeep: args.backup_keep as number | undefined,
+    excludeResourceId: args.resize_resource_id as string | undefined,
+    projectId: args.project_id as string | undefined,
+  };
+}
+
+const estimatePrice: ToolDefinition = {
+  name: "sakoocloud_estimate_price",
+  description:
+    "Price one app/database size BEFORE creating or resizing it: per-resource lines, hourly/daily/monthly Toman (VAT and traffic included), the account's quota, the wallet runway and `violations` (below the engine minimum, above the ceiling, over quota…). Read-only. Show the user the numbers exactly as returned — never recompute them. For a resize pass resize_resource_id; axes you leave out keep the resource's current size and deltaMonthly is the change.",
+  inputSchema: {
+    ...estimateInput,
+    resize_resource_id: resourceId.optional().describe("Resize: the app/database being resized. Its current size is replaced, not added."),
+    project_id: resourceId.optional().describe("Project the workload will be created in — its owner's quota and wallet are used."),
+  },
+  handler: async (client, args) => client.estimatePrice(toEstimateInput(args)),
+};
+
+const estimatePublicPrice: ToolDefinition = {
+  name: "sakoocloud_estimate_public_price",
+  description:
+    "Price one size without any account state (no quota, no wallet): lines and hourly/daily/monthly Toman. Use it for 'how much would X cost' questions.",
+  inputSchema: estimateInput,
+  handler: async (client, args) => {
+    const { excludeResourceId: _resize, projectId: _project, ...input } = toEstimateInput(args);
+    void _resize;
+    void _project;
+    return client.estimatePublicPrice(input);
+  },
+};
+
+// Billing (READ-ONLY)
 const getUsage: ToolDefinition = {
   name: "sakoocloud_get_usage",
-  description: "Get SakooCloud resource usage (optionally for a project)",
+  description:
+    "Get the account's quota and what it uses (apps, databases, buckets, CPU, memory, storage; -1 = unlimited), optionally as seen from a project",
   inputSchema: {
     project_id: z.string().optional(),
   },
@@ -1097,9 +1206,34 @@ const getUsage: ToolDefinition = {
 
 const getPlans: ToolDefinition = {
   name: "sakoocloud_get_plans",
-  description: "Get available SakooCloud billing plans (planet tiers) and their prices in Toman",
+  description:
+    "Get the feature packages (fp-start, fp-dev, fp-pro, fp-business): monthly price and hourly rate in Toman plus capabilities. A package adds features; CPU, RAM, disk and backups are billed hourly on top. Switching package is done in the dashboard.",
   inputSchema: {},
   handler: async (client) => client.getPlans(),
+};
+
+const getPlanStatus: ToolDefinition = {
+  name: "sakoocloud_get_plan_status",
+  description:
+    "Get the account's package and wallet state: active/frozen, balance, hours the balance still covers (runway), when it runs out, grace period and the delete deadline of a frozen account (read-only)",
+  inputSchema: {},
+  handler: async (client) => client.getPlanStatus(),
+};
+
+const previewPlanChange: ToolDefinition = {
+  name: "sakoocloud_preview_plan_change",
+  description:
+    "Preview switching to a feature package without switching: its hourly rate, the wallet balance needed to start it and any shortfall (read-only). The switch itself is done in the dashboard.",
+  inputSchema: { plan: z.enum(["fp-start", "fp-dev", "fp-pro", "fp-business"]) },
+  handler: async (client, args) => client.previewPlanChange(args.plan as string),
+};
+
+const previewPlanDowngrade: ToolDefinition = {
+  name: "sakoocloud_preview_plan_downgrade",
+  description:
+    "Check whether the account's current resources (all regions) fit a smaller feature package, and which resources exceed it (read-only)",
+  inputSchema: { plan: z.enum(["fp-start", "fp-dev", "fp-pro", "fp-business"]) },
+  handler: async (client, args) => client.previewDowngrade(args.plan as string),
 };
 
 const getInvoices: ToolDefinition = {
@@ -1112,16 +1246,10 @@ const getInvoices: ToolDefinition = {
   handler: async (client, args) => client.getInvoices(args.page as number, args.limit as number),
 };
 
-const getAddons: ToolDefinition = {
-  name: "sakoocloud_get_addons",
-  description: "List the SakooCloud add-ons available for purchase (read-only)",
-  inputSchema: {},
-  handler: async (client) => client.getAddons(),
-};
-
 const getMyAddons: ToolDefinition = {
   name: "sakoocloud_get_my_addons",
-  description: "List the add-ons the current account has purchased (read-only)",
+  description:
+    "List add-ons the account bought BEFORE add-ons were retired (history only; nothing can be bought now — a higher quota is a support ticket)",
   inputSchema: {
     page: z.number().optional(),
     limit: z.number().optional(),
@@ -1131,9 +1259,44 @@ const getMyAddons: ToolDefinition = {
 
 const getWallet: ToolDefinition = {
   name: "sakoocloud_get_wallet",
-  description: "Get SakooCloud wallet balance and information (read-only)",
+  description: "Get SakooCloud wallet balance and low-balance alert threshold (read-only)",
   inputSchema: {},
   handler: async (client) => client.getWallet(),
+};
+
+const getWalletForecast: ToolDefinition = {
+  name: "sakoocloud_get_wallet_forecast",
+  description:
+    "Wallet runway: average daily/hourly spend (7-day average, or estimated from the package while history is short), hours left and when the balance runs out (read-only)",
+  inputSchema: {},
+  handler: async (client) => client.getWalletForecast(),
+};
+
+const getWalletSpend: ToolDefinition = {
+  name: "sakoocloud_get_wallet_spend",
+  description:
+    "Wallet spend between two instants: totals per reason, per product and per day, the month-end forecast, and an optional comparison window (read-only). Instants are ISO-8601.",
+  inputSchema: {
+    from: z.string().describe("Inclusive start, ISO-8601."),
+    to: z.string().describe("Exclusive end, ISO-8601."),
+    compare_from: z.string().optional(),
+    compare_to: z.string().optional(),
+  },
+  handler: async (client, args) =>
+    client.getWalletSpend({
+      from: args.from as string,
+      to: args.to as string,
+      compareFrom: args.compare_from as string | undefined,
+      compareTo: args.compare_to as string | undefined,
+    }),
+};
+
+const getBudget: ToolDefinition = {
+  name: "sakoocloud_get_budget",
+  description:
+    "Get the monthly spend budget and the running month's progress: spent, percent, remaining and the projected total (alerts only — nothing is ever refused). Read-only; setting it is done in the dashboard.",
+  inputSchema: {},
+  handler: async (client) => client.getBudget(),
 };
 
 const getWalletTransactions: ToolDefinition = {
@@ -1145,6 +1308,60 @@ const getWalletTransactions: ToolDefinition = {
   },
   handler: async (client, args) =>
     client.getWalletTransactions(args.limit as number, args.offset as number),
+};
+
+const getAccountBackupUsage: ToolDefinition = {
+  name: "sakoocloud_get_account_backup_usage",
+  description:
+    "The account's backup footprint and cost: stored space, free allowance, billable GB, hourly/monthly Toman, the storage ceiling, scheduled databases and failures (read-only)",
+  inputSchema: {},
+  handler: async (client) => client.getAccountBackupUsage(),
+};
+
+const getBackupUsage: ToolDefinition = {
+  name: "sakoocloud_get_backup_usage",
+  description:
+    "Backup usage and cost for ONE database or disk: its stored bytes, plus the account-wide free allowance, per-GB rate and manual-backup limit (read-only)",
+  inputSchema: { resource_type: z.enum(["database", "disk"]), resource_id: resourceId },
+  handler: async (client, args) => client.getBackupUsage(args.resource_type as "database" | "disk", args.resource_id as string),
+};
+
+const listAccountBackups: ToolDefinition = {
+  name: "sakoocloud_list_account_backups",
+  description: "List database and disk backups across every project the user can see, with sizes and status (read-only)",
+  inputSchema: {
+    page: pageNumber,
+    limit: pageSize,
+    type: z.enum(["database", "disk"]).optional(),
+    status: z.enum(["pending", "in_progress", "completed", "failed", "deleting"]).optional(),
+    q: z.string().max(100).optional().describe("Search by resource name."),
+  },
+  handler: async (client, args) =>
+    client.listAccountBackups({
+      page: args.page as number | undefined,
+      limit: args.limit as number | undefined,
+      type: args.type as "database" | "disk" | undefined,
+      status: args.status as "pending" | "in_progress" | "completed" | "failed" | "deleting" | undefined,
+      q: args.q as string | undefined,
+    }),
+};
+
+const listBackupSchedules: ToolDefinition = {
+  name: "sakoocloud_list_backup_schedules",
+  description: "List resources that have an automatic backup schedule on: cron, retention, next run and last backup status (read-only)",
+  inputSchema: {
+    page: pageNumber,
+    limit: pageSize,
+    type: z.enum(["database", "disk"]).optional(),
+    q: z.string().max(100).optional().describe("Search by resource name."),
+  },
+  handler: async (client, args) =>
+    client.listBackupSchedules({
+      page: args.page as number | undefined,
+      limit: args.limit as number | undefined,
+      type: args.type as "database" | "disk" | undefined,
+      q: args.q as string | undefined,
+    }),
 };
 
 const getAgentUsage: ToolDefinition = {
@@ -2151,13 +2368,26 @@ export const tools: ToolDefinition[] = [
   // Tiers
   getTiers,
   // Billing (read-only)
+  getPricedTiers,
+  getPublicTiers,
+  estimatePrice,
+  estimatePublicPrice,
   getUsage,
   getPlans,
+  getPlanStatus,
+  previewPlanChange,
+  previewPlanDowngrade,
   getInvoices,
-  getAddons,
   getMyAddons,
   getWallet,
+  getWalletForecast,
+  getWalletSpend,
+  getBudget,
   getWalletTransactions,
+  getAccountBackupUsage,
+  getBackupUsage,
+  listAccountBackups,
+  listBackupSchedules,
   getAgentUsage,
   // Alert rules
   listAlertRules,

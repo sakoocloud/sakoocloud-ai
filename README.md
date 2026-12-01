@@ -236,12 +236,21 @@ confirmation, it also returns values the API marks as non-secret.
 
 ### Metrics & tiers
 
-`get_app_metrics`, `get_database_metrics`, `get_tiers`
+`get_app_metrics`, `get_database_metrics`, `get_tiers` (unpriced presets)
 
-### Billing (read-only)
+### Billing (read-only, pay-as-you-go)
 
-`get_usage`, `get_plans`, `get_invoices`, `get_addons`, `get_my_addons`, `get_wallet`,
-`get_wallet_transactions`, `get_agent_usage`
+Billing is a feature package (`fp-start`, `fp-dev`, `fp-pro`, `fp-business`) plus hourly
+CPU / RAM / disk / backup charges from the wallet. Every figure comes from the API.
+
+- **Prices and sizes:** `get_priced_tiers`, `get_public_tiers`, `estimate_price` (also prices
+  a resize), `estimate_public_price`
+- **Package and wallet:** `get_plans`, `get_plan_status`, `preview_plan_change`,
+  `preview_plan_downgrade`, `get_wallet`, `get_wallet_forecast`, `get_wallet_spend`,
+  `get_wallet_transactions`, `get_budget`, `get_invoices`
+- **Quota and backups:** `get_usage`, `get_account_backup_usage`, `get_backup_usage`,
+  `list_account_backups`, `list_backup_schedules`
+- **Other:** `get_agent_usage`, `get_my_addons` (history — add-ons are retired)
 
 ### Alerts
 
@@ -317,9 +326,10 @@ guidance.
 Designed so a well-meaning-but-fallible AI can drive real infrastructure without
 foot-guns:
 
-- **Billing is read-only.** `get_*` for usage, plans, invoices, wallet, and add-ons are
-  exposed. Plan upgrades/downgrades, add-on **purchases**, and wallet **top-ups** are
-  intentionally **not** — money moves are a human decision in the dashboard.
+- **Billing is read-only.** Prices, estimates, quota, package state, wallet runway,
+  budget and backup costs are exposed. Package switches, wallet **top-ups** and budget
+  changes are intentionally **not** — money moves are a human decision in the dashboard.
+  Tools that disclose balances ask for confirmation first; public price lists do not.
 - **Sign-in is not exposed.** No login, register, password change, or device-code flow —
   your `sakoo login` session (or an API key) already establishes identity. GitHub
   **repo access** (for deploys) is exposed; GitHub/Google **sign-in** is not.

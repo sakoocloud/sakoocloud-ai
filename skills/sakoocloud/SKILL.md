@@ -59,8 +59,15 @@ Confirm with `sakoocloud_whoami` — it returns the authenticated account. If it
   (`sakoocloud_list_apps`, `sakoocloud_list_databases`, `sakoocloud_list_projects`), then match.
   Never guess an ID.
 - **Config is snake_case.** Sizes are strings: CPU like `"500m"` / `"1"`, memory like
-  `"512Mi"` / `"1Gi"`. `storage_gb` is a number. Call `sakoocloud_get_tiers` with
-  `{ type: "app" }` or `{ type: "database" }` to see valid presets before create/update.
+  `"512Mi"` / `"1Gi"`. `storage_gb` is a number. **Any size is allowed** (the API rounds an
+  off-grid size UP to the next step) — send cpu and memory **together**. Call
+  `sakoocloud_get_priced_tiers` `{ kind, engine? }` for the priced presets, bounds and
+  engine minimums, then `sakoocloud_estimate_price` before create/resize.
+- **Pay-as-you-go.** Billing is a **feature package** (`fp-start`, `fp-dev`, `fp-pro`,
+  `fp-business`) plus **hourly** CPU / RAM / disk / backup charges from the wallet. Never
+  quote a price from memory — read it from `get_priced_tiers`, `get_public_tiers`,
+  `estimate_price` or `get_plans`, and show the figures exactly as returned (Toman, VAT
+  included). Replicas multiply the CPU and RAM bill; add-ons no longer exist.
 - **Changes need a redeploy.** Editing env vars, linking a DB, or changing config does
   **not** take effect until the app redeploys (`sakoocloud_redeploy_app`). Say so.
 - **Farsi errors.** Tool errors carry both English and Farsi (`message_fa`). Surface the
@@ -160,11 +167,32 @@ access when the consumer is another SakooCloud app.
 3. `sakoocloud_deploy_template` `{ slug, project_id, app_name, variables? }`.
 4. Poll `sakoocloud_get_template_deployment` `{ id }` until ready.
 
+### Price a size (before create or resize)
+
+- `sakoocloud_estimate_price` `{ kind, cpu_milli?, memory_mi?, disk_gb?, replicas?,
+  autoscale_min?, autoscale_max?, db_type?, backup?, backup_keep?, project_id? }` — lines,
+  hourly/daily/monthly, the account quota, the wallet runway and `violations`. If
+  `violations` is non-empty the size cannot be created: tell the user why (engine minimum,
+  ceiling, over quota) and propose another. For a resize pass `resize_resource_id`; the
+  axes you omit keep their current size and `deltaMonthly` is the change.
+- `sakoocloud_get_public_tiers` / `sakoocloud_estimate_public_price` — "how much would X
+  cost" with no account state.
+- A low wallet is not a bug: show `wallet.runwayHours`, and send the user to the dashboard
+  to top up (`sakoocloud_get_plan_status`, `sakoocloud_get_wallet_forecast`,
+  `sakoocloud_get_budget` read the runway and budget).
+
 ### Backups
 
+- New databases get automatic backups **on** (daily, 3 days); stored backups are billed per
+  GB after a free allowance. `sakoocloud_create_database` takes `backup_schedule` (a cron,
+  or `null` for none) and `backup_retention_days` (1-30; more days = more GB).
+- `sakoocloud_get_account_backup_usage` / `sakoocloud_get_backup_usage` — stored GB, free
+  allowance, hourly/monthly cost; `sakoocloud_list_account_backups` and
+  `sakoocloud_list_backup_schedules` list across projects.
 - `sakoocloud_create_backup` `{ db_id }` — on-demand snapshot.
-- `sakoocloud_set_backup_schedule` `{ db_id, schedule }` — cron expression (e.g.
-  `"0 3 * * *"`), or `null` to disable automatic backups.
+- `sakoocloud_set_backup_schedule` `{ db_id, schedule }` — one of `"0 * * * *"` (hourly),
+  `"0 */12 * * *"` (12h), `"0 2 * * *"` (daily), `"0 2 * * 0"` (weekly), `"0 2 1 * *"`
+  (monthly), UTC; any other cron is refused. `null` disables automatic backups.
 - `sakoocloud_clone_backup` `{ db_id, backup_id, name }` — **non-destructive**: spins up a
   brand-new database from the snapshot. Use this to test a restore safely.
 - `sakoocloud_restore_backup` `{ db_id, backup_id }` — **DESTRUCTIVE, overwrites the live
@@ -303,10 +331,14 @@ call, state exactly what will be affected and **confirm with the user first**:
 - `sakoocloud_promote_app { to: "production" }` — needs `confirm_production: true`.
 - Attaching/detaching a disk or a secret **redeploys the app** — say so before doing it.
 
-**Billing is read-only here** (`get_usage`, `get_plans`, `get_invoices`, `get_addons`,
-`get_my_addons`, `get_wallet`, `get_wallet_transactions`, `get_agent_usage`). To upgrade a
-plan, buy an add-on, or top up the wallet, **send the user to the dashboard** — those
-money moves are intentionally not exposed to AI.
+**Billing is read-only here** (`get_usage` for quota, `get_plans`, `get_plan_status`,
+`preview_plan_change`, `preview_plan_downgrade`, `get_invoices`, `get_wallet`,
+`get_wallet_forecast`, `get_wallet_spend`, `get_wallet_transactions`, `get_budget`,
+`get_priced_tiers`, `get_public_tiers`, `estimate_price`, `estimate_public_price`,
+`get_account_backup_usage`, `get_backup_usage`, `get_agent_usage`, `get_my_addons` for
+history). To switch package, top up the wallet or set a budget, **send the user to the
+dashboard** — those money moves are intentionally not exposed to AI. A higher quota is a
+support ticket (add-ons are retired).
 
 **Never echo secrets**. Raw database, bucket, registry, and API-key credentials are never
 available through MCP; use the Console or CLI's secure delivery flow. Environment secret
