@@ -15,4 +15,4 @@ Rules:
 - Never ask for or print secrets.
 - Prices come only from tools and are net; VAT is added on top. Purchases and top-ups are done by the user in the dashboard.
 
-Skills: richer step-by-step guides ship as agent skills (\`claude plugin install sakoocloud@sakoocloud\`, \`npx skills add sakoocloud/sakoocloud-ai\`).`;
+Skills: richer step-by-step guides ship as agent skills (Claude Code: \`claude plugin marketplace add sakoocloud/sakoocloud-ai\` then \`claude plugin install sakoocloud@sakoocloud\`; any agent: \`npx skills add sakoocloud/sakoocloud-ai\`).`;
