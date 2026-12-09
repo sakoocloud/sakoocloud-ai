@@ -1,0 +1,13 @@
+{
+  "name": "sakoocloud",
+  "version": "0.11.0",
+  "description": "Deploy, debug and operate SakooCloud apps, databases and storage from your AI coding tool",
+  "author": { "name": "SakooCloud", "url": "https://sakoocloud.ir" },
+  "homepage": "https://docs.sakoocloud.ir/ai",
+  "repository": "https://github.com/sakoocloud/sakoocloud-ai",
+  "license": "SEE LICENSE IN LICENSE",
+  "keywords": ["sakoocloud", "mcp", "paas", "dbaas", "deploy", "agent-skills"],
+  "mcpServers": {
+    "sakoocloud": { "command": "npx", "args": ["-y", "@sakoocloud/ai"] }
+  }
+}

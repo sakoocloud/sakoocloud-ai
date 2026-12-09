@@ -1,0 +1,12 @@
+{
+  "name": "sakoocloud",
+  "description": "SakooCloud MCP server and agent skills",
+  "owner": { "name": "SakooCloud", "url": "https://sakoocloud.ir" },
+  "plugins": [
+    {
+      "name": "sakoocloud",
+      "source": "./",
+      "description": "Deploy, debug and operate SakooCloud apps, databases and storage from your AI coding tool"
+    }
+  ]
+}

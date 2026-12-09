@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "sakoocloud": { "command": "npx", "args": ["-y", "@sakoocloud/ai"] }
+  }
+}
