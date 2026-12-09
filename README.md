@@ -182,7 +182,7 @@ No interactive login available? Set an API key in the server's environment inste
 
 ## Tools
 
-**201 tools**, all `sakoocloud_`-prefixed, grouped by resource:
+**279 tools**, all `sakoocloud_`-prefixed, grouped by resource:
 
 ### Identity & regions
 
@@ -350,6 +350,38 @@ Registry storage is paid by reserved GB; there is no free allowance.
 ### API keys
 
 `list_api_keys`, `revoke_api_key`
+
+### CDN
+
+`list_cdn_plans`, `list_cdn_domains`, `get_cdn_domain`, `add_cdn_domain`, `verify_cdn_domain`,
+`delete_cdn_domain`, `purge_cdn_cache`, `get_cdn_metrics`, `list_cdn_dns_records`, `create_cdn_dns_record`,
+`update_cdn_dns_record`, `delete_cdn_dns_record`, `set_cdn_dns_record_proxy`, `get_cdn_ssl`, `update_cdn_ssl`,
+`list_cdn_ssl_orders`, `retry_cdn_ssl_order`, `get_cdn_caching`, `update_cdn_caching`,
+`get_cdn_firewall_settings`, `list_cdn_firewall_rules`, `get_cdn_waf_settings`, `list_cdn_waf_rules`,
+`get_cdn_ddos_settings`, `get_cdn_rate_limit_settings`, `get_cdn_traffic_report`, `get_cdn_status_report`,
+`get_cdn_error_logs`, `run_cdn_troubleshoot`, `get_cdn_troubleshoot`
+
+### Support, migrations, log drains, AI gateway
+
+`list_ticket_departments`, `list_ticket_categories`, `list_tickets`, `get_ticket`, `create_ticket`,
+`reply_ticket`, `close_ticket` (tickets need a `sakoo login` session, not an API key);
+`list_migrations`, `get_migration`, `list_data_migrations`, `get_data_migration`;
+`list_log_drains`, `update_log_drain`, `delete_log_drain`, `test_log_drain`;
+`list_ai_models`, `list_ai_keys`, `delete_ai_key`, `get_ai_usage_summary`
+
+### Platform status, events and history
+
+`get_platform_status`, `list_project_attention`, `get_project_activity_summary`, `get_project_pool_usage`,
+`list_app_events`, `get_app_log_history`, `get_deployment_vulnerabilities`, `retry_domain_ssl`,
+`check_app_name`, `list_database_events`, `retry_database`, `list_database_linked_apps`,
+`get_database_params`, `update_database_params`, `get_database_log_history`, `list_kafka_topics`,
+`list_meili_indexes`, `list_bucket_domains`, `add_bucket_domain`, `verify_bucket_domain`,
+`delete_bucket_domain`, `list_registry_tags`, `list_registry_artifacts`, `test_function_request`,
+`get_function_build_logs`, `get_billing_profile`, `get_invoice`, `list_agent_plans`, `get_current_agent_plan`
+
+Never exposed as tools: anything that returns a secret (AI key create/rotate, log-drain secrets, bucket key
+credentials, database companion password, origin certificate keys) and anything that moves money (paying
+invoices, buying plans, changing a CDN plan).
 
 ## Prompts
 

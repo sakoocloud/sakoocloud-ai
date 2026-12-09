@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.12.0 — 2026-12-09
+
+Needs `@sakoocloud/sdk` 0.10.
+
+### Added
+- 78 tools (279 in all): CDN (domains, purge, metrics, DNS, SSL, caching, security settings and rules,
+  reports, troubleshooting), support tickets, migrations, log drains, AI gateway, platform status, app and
+  database events and log history, database parameters, Kafka and Meilisearch reads, bucket custom domains,
+  registry tags and artifacts, function test requests and build logs, billing profile, invoices and agent plans.
+- `purge`, `abort`, `cutover`, `close` and `decline` tools are destructive and ask for confirmation.
+- Log-history tools strip credentials from every line, like the existing log tools.
+
+### Changed
+- The skills guard also checks that every argument shown for a tool exists in its input schema.
+
+### Never exposed
+- Secrets (AI key create/rotate, log-drain secrets, bucket key credentials, database companion password,
+  CDN origin certificate keys) and money moves (paying invoices, buying plans, changing a CDN plan).
+
 ## 0.11.0 — 2026-12-09
 
 Requires `@sakoocloud/sdk` ^0.9.0 (published to npm first).

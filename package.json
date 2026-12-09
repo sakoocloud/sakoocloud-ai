@@ -1,6 +1,6 @@
 {
   "name": "@sakoocloud/ai",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "type": "module",
   "description": "SakooCloud MCP server for AI coding tools (Claude Code, Cursor, Codex, Claude Desktop): deploy apps with the right runtime, debug failures, and manage databases, storage, domains and costs on SakooCloud. Run: npx -y @sakoocloud/ai (after `npx -y @sakoocloud/cli login`).",
   "private": false,
@@ -57,7 +57,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
-    "@sakoocloud/sdk": "^0.9.0",
+    "@sakoocloud/sdk": "^0.10.0",
     "conf": "^13.1.0",
     "zod": "^3.25.76"
   },
