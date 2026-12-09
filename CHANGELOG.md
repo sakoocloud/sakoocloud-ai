@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.11.0 — 2026-12-09
+
+Requires `@sakoocloud/sdk` ^0.9.0 (published to npm first).
+
+### Added
+- `sakoocloud_detect_runtime { path }`: picks the SakooCloud runtime for a local folder with the
+  same rules as the CLI (works without login; returns names of deciding files, never contents).
+- `sakoocloud_diagnose { app_id, deploy_id? }`: app status, platform diagnosis, latest deployment,
+  redacted build and runtime log tails and next steps in one call.
+- Apps: `get_app_diagnosis`, `get_app_replicas`, `get_runtime_versions`, `set_app_allowlist`,
+  `cancel_deployment`.
+- Databases: `get_database_tls`, `set_database_tls`, `list_database_extensions`,
+  `enable_database_extension`, `disable_database_extension`, `upgrade_database_image`.
+- Storage and registry: `list_storage_regions`, `get_storage_pricing`, `get_registry_pricing`,
+  `get_bucket_policy`, `set_bucket_policy`, `delete_bucket_policy`, `list_bucket_keys`,
+  `delete_bucket_key`.
+- MCP prompts `debug_failure`, `deploy_project`, `migrate_to_sakoocloud`, and server
+  `instructions` that explain login, the starting tools and the safety rules to any AI.
+- README: quickstart, troubleshooting, agent skills and plugins.
+
+### Changed
+- Without a login the server now starts; every API tool answers "Not logged in to SakooCloud" with
+  the command to run, instead of the process exiting.
+- `sakoocloud_create_app.runtime` is an enum of the 28 runtimes; `sakoocloud_update_app` accepts
+  `internal_only`.
+- Bucket size is capped at 1024 GB; bucket and registry descriptions no longer mention a free
+  allowance; price text says VAT is added on top.
+- The server reports its real package version.
+
 ## 0.10.0 — 2026-12-01
 
 SakooCloud moved to pay-as-you-go on 2026-12-01: fixed plans and add-ons are retired, replaced by

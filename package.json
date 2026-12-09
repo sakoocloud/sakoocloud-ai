@@ -1,8 +1,8 @@
 {
   "name": "@sakoocloud/ai",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "type": "module",
-  "description": "Give your AI coding tool full control of SakooCloud — deploy apps, provision databases, manage domains, DNS, backups, and more (PaaS + DBaaS for sakoocloud). MCP server.",
+  "description": "SakooCloud MCP server for AI coding tools (Claude Code, Cursor, Codex, Claude Desktop): deploy apps with the right runtime, debug failures, and manage databases, storage, domains and costs on SakooCloud. Run: npx -y @sakoocloud/ai (after `npx -y @sakoocloud/cli login`).",
   "private": false,
   "license": "SEE LICENSE IN LICENSE",
   "author": "SakooCloud <support@sakoocloud.run> (https://sakoocloud.ir)",
@@ -23,7 +23,10 @@
     "claude",
     "cursor",
     "codex",
-    "copilot"
+    "copilot",
+    "skills",
+    "agent-skills",
+    "claude-code-plugin"
   ],
   "bin": {
     "sakoocloud-ai": "dist/index.js"
@@ -54,7 +57,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
-    "@sakoocloud/sdk": "^0.8.0",
+    "@sakoocloud/sdk": "^0.9.0",
     "conf": "^13.1.0",
     "zod": "^3.25.76"
   },

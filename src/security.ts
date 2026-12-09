@@ -37,6 +37,7 @@ const DESTRUCTIVE_TOOL_NAME = /(delete|remove|revoke|rotate|restore|rollback|dis
 const CONFIRMATION_REQUIRED_READS = new Set([
   "sakoocloud_get_build_logs",
   "sakoocloud_get_runtime_logs",
+  "sakoocloud_diagnose",
   "sakoocloud_list_domains",
   // Balance-bearing billing reads: harmless to call, but they disclose the account's money.
   "sakoocloud_estimate_price",
@@ -48,6 +49,17 @@ const CONFIRMATION_REQUIRED_READS = new Set([
   "sakoocloud_get_budget",
 ]);
 const LOW_RISK_READ_ONLY_TOOLS = new Set([
+  "sakoocloud_detect_runtime",
+  "sakoocloud_get_app_diagnosis",
+  "sakoocloud_get_app_replicas",
+  "sakoocloud_get_runtime_versions",
+  "sakoocloud_list_storage_regions",
+  "sakoocloud_get_storage_pricing",
+  "sakoocloud_get_registry_pricing",
+  "sakoocloud_get_bucket_policy",
+  "sakoocloud_list_bucket_keys",
+  "sakoocloud_get_database_tls",
+  "sakoocloud_list_database_extensions",
   "sakoocloud_whoami",
   "sakoocloud_list_regions",
   "sakoocloud_list_projects",

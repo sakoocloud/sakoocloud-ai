@@ -1,15 +1,29 @@
 import { z, ZodRawShape } from "zod";
-import type { SakooCloudClient, EnvVar, BackupSchedule, EstimatePriceInput } from "@sakoocloud/sdk";
+import { RUNTIMES } from "@sakoocloud/sdk";
+import type { SakooCloudClient, EnvVar, BackupSchedule, EstimatePriceInput, Runtime } from "@sakoocloud/sdk";
+import { statSync } from "node:fs";
+import { isIP } from "node:net";
+import { isAbsolute } from "node:path";
 import { domainToASCII } from "node:url";
+import { detectProjectRuntime } from "./detect-runtime.js";
+import { diagnoseApp } from "./diagnose.js";
 import { redactEnvValue, redactLogLine } from "./security.js";
 
 type Json = Record<string, unknown>;
 
-interface ToolDefinition {
+interface ToolBase {
   name: string;
   description: string;
   inputSchema: ZodRawShape;
+}
+
+interface ToolDefinition extends ToolBase {
   handler: (client: SakooCloudClient, args: Record<string, unknown>) => Promise<unknown>;
+}
+
+/** A tool that works on the user's machine only and needs no SakooCloud login. */
+export interface LocalToolDefinition extends ToolBase {
+  handler: (args: Record<string, unknown>) => Promise<unknown>;
 }
 
 const resourceId = z.string().uuid();
@@ -210,7 +224,7 @@ const createApp: ToolDefinition = {
   inputSchema: {
     project_id: z.string(),
     name: z.string(),
-    runtime: z.string(),
+    runtime: z.enum(RUNTIMES).describe("Call sakoocloud_detect_runtime first and use its runtime."),
     port: z.number().optional(),
     cpu_limit: z
       .string()
@@ -226,7 +240,7 @@ const createApp: ToolDefinition = {
     const { project_id, ...input } = args as {
       project_id: string;
       name: string;
-      runtime: string;
+      runtime: Runtime;
       port?: number;
       cpu_limit?: string;
       memory_limit?: string;
@@ -261,6 +275,7 @@ const updateApp: ToolDefinition = {
     autoscale_enabled: z.boolean().optional(),
     autoscale_min: z.number().optional(),
     autoscale_max: z.number().optional(),
+    internal_only: z.boolean().optional().describe("true = no public address, reachable only from apps in the same project."),
     health_check_path: z.string().nullable().optional(),
     root_dir: z.string().nullable().optional(),
   },
@@ -1171,7 +1186,7 @@ function toEstimateInput(args: Record<string, unknown>): EstimatePriceInput {
 const estimatePrice: ToolDefinition = {
   name: "sakoocloud_estimate_price",
   description:
-    "Price one app/database size BEFORE creating or resizing it: per-resource lines, hourly/daily/monthly Toman (VAT and traffic included), the account's quota, the wallet runway and `violations` (below the engine minimum, above the ceiling, over quota…). Read-only. Show the user the numbers exactly as returned — never recompute them. For a resize pass resize_resource_id; axes you leave out keep the resource's current size and deltaMonthly is the change.",
+    "Price one app/database size BEFORE creating or resizing it: per-resource lines, hourly/daily/monthly Toman (net prices; 10% VAT is added on top at charge time), the account's quota, the wallet runway and `violations` (below the engine minimum, above the ceiling, over quota…). Read-only. Show the user the numbers exactly as returned — never recompute them. For a resize pass resize_resource_id; axes you leave out keep the resource's current size and deltaMonthly is the change.",
   inputSchema: {
     ...estimateInput,
     resize_resource_id: resourceId.optional().describe("Resize: the app/database being resized. Its current size is replaced, not added."),
@@ -1576,11 +1591,11 @@ const listBuckets: ToolDefinition = {
 
 const createBucket: ToolDefinition = {
   name: "sakoocloud_create_bucket",
-  description: "Create an S3-compatible object-storage bucket. sizeGb must be a fixed step (10GB free).",
+  description: "Create an S3-compatible object-storage bucket. sizeGb is the reserved size in GB (10-1024), billed hourly (net of VAT; VAT is added on top). There is no free tier.",
   inputSchema: {
     project_id: z.string(),
     name: z.string().describe("3-63 lowercase alphanumerics or hyphens"),
-    sizeGb: z.number().int().min(10).max(250),
+    sizeGb: z.number().int().min(10).max(1024),
     region: z.string().optional(),
     isPublic: z.boolean().optional().describe("Allow anonymous read"),
     objectLockEnabled: z.boolean().optional().describe("Create-time only; also enables versioning"),
@@ -1603,7 +1618,7 @@ const updateBucket: ToolDefinition = {
   description: "Update a bucket (resize sizeGb — grow-only steps — or toggle public read)",
   inputSchema: {
     bucket_id: z.string(),
-    sizeGb: z.number().int().min(10).max(250).optional(),
+    sizeGb: z.number().int().min(10).max(1024).optional(),
     isPublic: z.boolean().optional(),
   },
   handler: async (client, args) => {
@@ -1773,7 +1788,7 @@ const listRegistries: ToolDefinition = {
 
 const createRegistry: ToolDefinition = {
   name: "sakoocloud_create_registry",
-  description: "Create a private container registry. sizeGb must be a fixed step (1GB free).",
+  description: "Create a private container registry. sizeGb is the reserved size in GB, billed hourly (net of VAT; VAT is added on top). There is no free tier.",
   inputSchema: {
     project_id: z.string(),
     name: z.string().describe("3-63 lowercase alphanumerics or hyphens"),
@@ -2272,7 +2287,241 @@ const revokeApiKey: ToolDefinition = {
   },
 };
 
+// ---- Runtime detection, diagnosis and the 2026-12 additions ----
+const extensionName = z.string().regex(/^[a-z0-9_]{1,63}$/);
+
+function isIpOrCidr(value: string): boolean {
+  const [address, prefix, ...rest] = value.split("/");
+  const family = isIP(address ?? "");
+  if (family === 0 || rest.length > 0) return false;
+  if (prefix === undefined) return true;
+  return /^\d{1,3}$/.test(prefix) && Number(prefix) <= (family === 4 ? 32 : 128);
+}
+
+const allowlistSource = z.string().max(64).refine(isIpOrCidr, "Expected an IPv4 or IPv6 address or CIDR");
+
+function requireProjectDirectory(path: string): string {
+  if (!isAbsolute(path)) throw new Error("path must be an absolute directory path.");
+  let isDirectory: boolean;
+  try {
+    isDirectory = statSync(path).isDirectory();
+  } catch {
+    throw new Error("path does not exist.");
+  }
+  if (!isDirectory) throw new Error("path is not a directory.");
+  return path;
+}
+
+function describeDetection(native: Runtime | null, hasDockerfile: boolean): string {
+  if (native && hasDockerfile) {
+    return `The project has a Dockerfile and is also a ${native} project. Ask the user which to use; prefer the native runtime unless the Dockerfile is required.`;
+  }
+  if (native) return `Create the app with runtime ${native}. Do not write a Dockerfile.`;
+  return "No runtime detected. Ask the user; write a Dockerfile only if they agree.";
+}
+
+export const detectRuntimeTool: LocalToolDefinition = {
+  name: "sakoocloud_detect_runtime",
+  description:
+    "Detect which SakooCloud runtime fits a local project folder (reads only top-level file names and a few manifests, returns no file contents). Call this BEFORE sakoocloud_create_app and use its runtime; do not write a Dockerfile unless it says so. path must be the absolute project directory.",
+  inputSchema: { path: z.string().min(1).max(4096) },
+  handler: async (args) => {
+    const dir = requireProjectDirectory(args.path as string);
+    const native = detectProjectRuntime(dir, { ignoreDockerfile: true });
+    const actual = detectProjectRuntime(dir);
+    const hasDockerfile = actual.runtime === "docker";
+    return {
+      runtime: actual.runtime,
+      nativeRuntime: native.runtime,
+      hasDockerfile,
+      markers: hasDockerfile ? [...native.markers, "Dockerfile"] : native.markers,
+      advice: describeDetection(native.runtime, hasDockerfile),
+    };
+  },
+};
+
+const diagnose: ToolDefinition = {
+  name: "sakoocloud_diagnose",
+  description:
+    "One call that gathers what a person checks first when an app or deployment failed: app status, platform diagnosis, the latest (or given) deployment, the last 80 build log lines of a failed deployment, the last 80 runtime log lines of a crashing app, and next steps. Call this first when anything failed; then read the code. Ask the user before redeploying. Log lines are redacted.",
+  inputSchema: { app_id: resourceId, deploy_id: resourceId.optional() },
+  handler: async (client, args) => diagnoseApp(client, args.app_id as string, args.deploy_id as string | undefined),
+};
+
+const getAppDiagnosis: ToolDefinition = {
+  name: "sakoocloud_get_app_diagnosis",
+  description: "Get the platform's diagnosis of an app: healthy, crashing, image_pull, pending or unknown, with reason, exit code and restart count",
+  inputSchema: { app_id: resourceId },
+  handler: async (client, args) => client.getAppDiagnosis(args.app_id as string),
+};
+
+const getAppReplicas: ToolDefinition = {
+  name: "sakoocloud_get_app_replicas",
+  description: "List the running replicas of an app with their state",
+  inputSchema: { app_id: resourceId },
+  handler: async (client, args) => client.getAppReplicas(args.app_id as string),
+};
+
+const getRuntimeVersions: ToolDefinition = {
+  name: "sakoocloud_get_runtime_versions",
+  description: "List the language and toolchain versions the platform can build with (for example Node, Python, Go)",
+  inputSchema: {},
+  handler: async (client) => ({ toolchains: await client.getRuntimeVersions() }),
+};
+
+const listStorageRegions: ToolDefinition = {
+  name: "sakoocloud_list_storage_regions",
+  description: "List the regions where object-storage buckets can be created",
+  inputSchema: {},
+  handler: async (client) => ({ regions: await client.listStorageRegions() }),
+};
+
+const getStoragePricing: ToolDefinition = {
+  name: "sakoocloud_get_storage_pricing",
+  description: "Get object-storage prices (hourly per reserved GB, traffic and requests). Prices are net; VAT is added on top. Show them exactly as returned.",
+  inputSchema: {},
+  handler: async (client) => client.getStoragePricing(),
+};
+
+const getRegistryPricing: ToolDefinition = {
+  name: "sakoocloud_get_registry_pricing",
+  description: "Get container-registry prices (hourly per reserved GB). Prices are net; VAT is added on top. Show them exactly as returned.",
+  inputSchema: {},
+  handler: async (client) => client.getRegistryPricing(),
+};
+
+const getBucketPolicy: ToolDefinition = {
+  name: "sakoocloud_get_bucket_policy",
+  description: "Get a bucket's access policy (null when none is set)",
+  inputSchema: { bucket_id: resourceId },
+  handler: async (client, args) => ({ policy: await client.getBucketPolicy(args.bucket_id as string) }),
+};
+
+const setBucketPolicy: ToolDefinition = {
+  name: "sakoocloud_set_bucket_policy",
+  description: "Replace a bucket's access policy (an S3-style policy document). A wrong policy can lock users out or expose objects: show the user the policy first.",
+  inputSchema: { bucket_id: resourceId, policy: z.record(z.unknown()) },
+  handler: async (client, args) => client.setBucketPolicy(args.bucket_id as string, args.policy as Json),
+};
+
+const deleteBucketPolicy: ToolDefinition = {
+  name: "sakoocloud_delete_bucket_policy",
+  description: "Remove a bucket's access policy (DESTRUCTIVE — the bucket falls back to its default access)",
+  inputSchema: { bucket_id: resourceId },
+  handler: async (client, args) => {
+    await client.deleteBucketPolicy(args.bucket_id as string);
+    return { success: true };
+  },
+};
+
+const listBucketKeys: ToolDefinition = {
+  name: "sakoocloud_list_bucket_keys",
+  description: "List a bucket's access keys by id, name and permissions (secrets are never returned)",
+  inputSchema: { bucket_id: resourceId },
+  handler: async (client, args) => {
+    const keys = await client.listBucketKeys(args.bucket_id as string);
+    return { keys: keys.map(({ id, name, permissions }) => ({ id, name, permissions })) };
+  },
+};
+
+const deleteBucketKey: ToolDefinition = {
+  name: "sakoocloud_delete_bucket_key",
+  description: "Delete a bucket access key (DESTRUCTIVE — anything using the key stops working)",
+  inputSchema: { bucket_id: resourceId, key_id: resourceId },
+  handler: async (client, args) => {
+    await client.deleteBucketKey(args.bucket_id as string, args.key_id as string);
+    return { success: true };
+  },
+};
+
+const getDatabaseTls: ToolDefinition = {
+  name: "sakoocloud_get_database_tls",
+  description: "Get a database's TLS state: supported, enabled, requirable and required",
+  inputSchema: { db_id: resourceId },
+  handler: async (client, args) => client.getDatabaseTls(args.db_id as string),
+};
+
+const setDatabaseTls: ToolDefinition = {
+  name: "sakoocloud_set_database_tls",
+  description:
+    "Turn TLS on for a database (enabled: true) and/or require it (required). Turning TLS on or requiring it restarts the database once (data is kept); requiring TLS refuses non-TLS clients, including apps in the project. Pass at least one field.",
+  inputSchema: { db_id: resourceId, enabled: z.literal(true).optional(), required: z.boolean().optional() },
+  handler: async (client, args) => {
+    const { db_id, enabled, required } = args as { db_id: string; enabled?: true; required?: boolean };
+    if (enabled === undefined && required === undefined) throw new Error("Pass enabled and/or required.");
+    return client.setDatabaseTls(db_id, { ...(enabled === undefined ? {} : { enabled }), ...(required === undefined ? {} : { required }) });
+  },
+};
+
+const listDatabaseExtensions: ToolDefinition = {
+  name: "sakoocloud_list_database_extensions",
+  description: "List a PostgreSQL database's extensions with their state (enabled, available, needs_upgrade)",
+  inputSchema: { db_id: resourceId },
+  handler: async (client, args) => client.listDatabaseExtensions(args.db_id as string),
+};
+
+const enableDatabaseExtension: ToolDefinition = {
+  name: "sakoocloud_enable_database_extension",
+  description: "Enable a PostgreSQL extension on a database. An extension that needs preload or a newer image must be handled with sakoocloud_upgrade_database_image.",
+  inputSchema: { db_id: resourceId, name: extensionName },
+  handler: async (client, args) => client.enableDatabaseExtension(args.db_id as string, args.name as string),
+};
+
+const disableDatabaseExtension: ToolDefinition = {
+  name: "sakoocloud_disable_database_extension",
+  description: "Disable a PostgreSQL extension (DESTRUCTIVE — objects that depend on it can be dropped)",
+  inputSchema: { db_id: resourceId, name: extensionName },
+  handler: async (client, args) => {
+    await client.disableDatabaseExtension(args.db_id as string, args.name as string);
+    return { success: true };
+  },
+};
+
+const upgradeDatabaseImage: ToolDefinition = {
+  name: "sakoocloud_upgrade_database_image",
+  description: "Upgrade a database to the platform's current image (restarts the database; data is kept), optionally enabling extensions afterwards",
+  inputSchema: { db_id: resourceId, enable_after: z.array(extensionName).max(20).optional() },
+  handler: async (client, args) => client.upgradeDatabaseImage(args.db_id as string, args.enable_after as string[] | undefined),
+};
+
+const setAppAllowlist: ToolDefinition = {
+  name: "sakoocloud_set_app_allowlist",
+  description:
+    "Restrict which sources (IPv4/IPv6 addresses or CIDRs, max 50) can reach an app. An empty list opens the app to everyone. A wrong list locks real users out: confirm it with the user.",
+  inputSchema: { app_id: resourceId, sources: z.array(allowlistSource).max(50) },
+  handler: async (client, args) => client.setAppAllowlist(args.app_id as string, args.sources as string[]),
+};
+
+const cancelDeployment: ToolDefinition = {
+  name: "sakoocloud_cancel_deployment",
+  description: "Cancel a deployment that is still building or rolling out (DESTRUCTIVE — the release is abandoned)",
+  inputSchema: { app_id: resourceId, deploy_id: resourceId },
+  handler: async (client, args) => client.cancelDeployment(args.app_id as string, args.deploy_id as string),
+};
+
+export const localTools: LocalToolDefinition[] = [detectRuntimeTool];
+
 export const tools: ToolDefinition[] = [
+  diagnose,
+  getAppDiagnosis,
+  getAppReplicas,
+  getRuntimeVersions,
+  listStorageRegions,
+  getStoragePricing,
+  getRegistryPricing,
+  getBucketPolicy,
+  setBucketPolicy,
+  deleteBucketPolicy,
+  listBucketKeys,
+  deleteBucketKey,
+  getDatabaseTls,
+  setDatabaseTls,
+  listDatabaseExtensions,
+  enableDatabaseExtension,
+  disableDatabaseExtension,
+  upgradeDatabaseImage,
+  setAppAllowlist,
+  cancelDeployment,
   // Identity / regions
   whoami,
   listRegions,

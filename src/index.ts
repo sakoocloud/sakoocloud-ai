@@ -2,11 +2,13 @@
 
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createClient } from "./config.js";
+import { NOT_LOGGED_IN_MESSAGE } from "./instructions.js";
 import { createServer } from "./server.js";
 
 async function main() {
   try {
     const client = createClient();
+    if (!client) console.error(NOT_LOGGED_IN_MESSAGE);
     const server = createServer(client);
     const transport = new StdioServerTransport();
 

@@ -16,6 +16,43 @@ client the same way.
 > to SakooCloud directly — it calls the `sakoocloud_*` tools this package exposes, which call
 > the SakooCloud API as you. No plugin store, no browser extension. One `npx` line.
 
+## Quickstart (3 steps)
+
+1. **Log in once** (opens your browser; the MCP server reuses this login):
+
+   ```bash
+   npx -y @sakoocloud/cli login
+   ```
+
+2. **Add the MCP server** to your AI tool:
+
+   - Claude Code: `claude mcp add sakoocloud -- npx -y @sakoocloud/ai`
+   - Codex CLI: `codex mcp add sakoocloud -- npx -y @sakoocloud/ai`, or in `~/.codex/config.toml`:
+
+     ```toml
+     [mcp_servers.sakoocloud]
+     command = "npx"
+     args = ["-y", "@sakoocloud/ai"]
+     ```
+
+   - Cursor (`.cursor/mcp.json`), Claude Desktop (`claude_desktop_config.json`) and other clients:
+
+     ```json
+     {
+       "mcpServers": {
+         "sakoocloud": { "command": "npx", "args": ["-y", "@sakoocloud/ai"] }
+       }
+     }
+     ```
+
+3. **Try a prompt:** *"List my SakooCloud projects"*, or *"Deploy the project in this folder to
+   SakooCloud"* (the AI calls `sakoocloud_detect_runtime` first, estimates the price and asks you
+   before it creates anything). When something fails, ask *"Why did my deploy fail?"* and the AI
+   calls `sakoocloud_diagnose`.
+
+**How it works:** the server calls the SakooCloud API through `@sakoocloud/sdk` with your CLI
+login. The CLI itself is only used for login and for uploading a local folder with `sakoo deploy`.
+
 ## Products
 
 - [استقرار اپلیکیشن (PaaS)](https://sakoocloud.ir/paas) — deploy Node.js, Python, Go, PHP & Docker apps
@@ -29,38 +66,20 @@ client the same way.
 You describe what you want — "deploy this Next.js repo and give it a Postgres" — and your
 AI does it end to end: creates the project, the app, wires the git repo, provisions the
 database, links them, kicks off the build, tails the logs, and hands you the live URL.
-**167 tools** cover the whole platform.
+**200+ tools** cover the whole platform.
 
 ## Prerequisites
 
 - Node.js **>= 18**
-- The SakooCloud CLI, logged in once:
+- The SakooCloud CLI login (`npx -y @sakoocloud/cli login`, once)
 
-  ```bash
-  npm i -g @sakoocloud/cli
-  sakoo login
-  ```
-
-That's the whole setup. The MCP server reads the **same credentials `sakoo login`
-saves** — you don't paste a key anywhere, and there's no env var to keep in sync.
-
-## Quick start
-
-```bash
-# 1. log in once (opens your browser)
-sakoo login
-
-# 2. add the MCP server — no key, no env
-claude mcp add sakoocloud -- npx -y @sakoocloud/ai
-```
-
-Ask Claude: *"list my SakooCloud projects"* — if it answers, you're wired up.
+The MCP server reads the **same credentials the CLI login saves** — you don't paste a key anywhere, and there's no env var to keep in sync.
 
 ## Authentication
 
 The server resolves your credentials in this order:
 
-1. **`sakoo login` (recommended).** The CLI stores a session (a short-lived access
+1. **CLI login (recommended).** The CLI stores a session (a short-lived access
    token + a refresh token) in your OS config dir. The MCP server reads it, and **refreshes
    it automatically** in the background — a long-running editor session never goes stale,
    and you never restart anything. This is why there's no env var and no "reload your
@@ -93,7 +112,7 @@ The server resolves your credentials in this order:
 
 ## Wiring it into an AI tool
 
-First run `sakoo login` once. Then add the server — **no `--env`, no key in the file**:
+First run `npx -y @sakoocloud/cli login` once. Then add the server — **no `--env`, no key in the file**:
 
 ### Claude Code
 
@@ -163,7 +182,7 @@ No interactive login available? Set an API key in the server's environment inste
 
 ## Tools
 
-**167 tools**, all `sakoocloud_`-prefixed, grouped by resource:
+**201 tools**, all `sakoocloud_`-prefixed, grouped by resource:
 
 ### Identity & regions
 
@@ -177,8 +196,10 @@ No interactive login available? Set an API key in the server's environment inste
 
 ### Apps
 
-`list_apps`, `create_app`, `get_app`, `update_app`, `delete_app`, `start_app`, `stop_app`,
-`restart_app`, `deploy_app`, `redeploy_app`, `get_source_upload_url`,
+`detect_runtime` (local, works without login: call it before `create_app`), `list_apps`,
+`create_app`, `get_app`, `update_app` (also `internal_only`), `delete_app`, `start_app`,
+`stop_app`, `restart_app`, `deploy_app`, `redeploy_app`, `get_app_replicas`,
+`get_app_diagnosis`, `set_app_allowlist`, `get_runtime_versions`, `get_source_upload_url`,
 `get_source_download_url`
 
 ### Environments (staging / development / promote)
@@ -187,8 +208,13 @@ No interactive login available? Set an API key in the server's environment inste
 
 ### Deployments & logs
 
-`list_deployments`, `get_deployment`, `rollback_deployment`, `retry_deployment`, `get_build_logs`,
+`diagnose` (first call when anything failed), `list_deployments`, `get_deployment`,
+`cancel_deployment`, `rollback_deployment`, `retry_deployment`, `get_build_logs`,
 `get_runtime_logs`
+
+`diagnose { app_id, deploy_id? }` gathers app status, the platform diagnosis, the latest (or
+given) deployment, the last 80 redacted build lines of a failed deployment and the last 80
+runtime lines of a crashing app, plus next steps. A failing sub-call shows as `"unavailable"`.
 
 Use `get_deployment` for status, image, timing, and failure details. Both log tools
 require confirmation and return up to `lines` entries (default 100, maximum 1,000).
@@ -218,7 +244,10 @@ confirmation, it also returns values the API marks as non-secret.
 
 `list_databases`, `get_database_versions`, `create_database`, `get_database`,
 `update_database`, `delete_database`,
-`enable_db_public_access`, `disable_db_public_access`, `get_database_logs`
+`enable_db_public_access`, `disable_db_public_access`, `get_database_logs`,
+`get_database_tls`, `set_database_tls` (turning TLS on or requiring it restarts the database
+once), `list_database_extensions`, `enable_database_extension`, `disable_database_extension`,
+`upgrade_database_image` (PostgreSQL)
 
 ### Backups
 
@@ -241,7 +270,8 @@ confirmation, it also returns values the API marks as non-secret.
 ### Billing (read-only, pay-as-you-go)
 
 Billing is a feature package (`fp-start`, `fp-dev`, `fp-pro`, `fp-business`) plus hourly
-CPU / RAM / disk / backup charges from the wallet. Every figure comes from the API.
+CPU / RAM / disk / backup charges from the wallet. Every figure comes from the API. Prices are
+net: 10% VAT is added on top of every charge, and there is no free tier.
 
 - **Prices and sizes:** `get_priced_tiers`, `get_public_tiers`, `estimate_price` (also prices
   a resize), `estimate_public_price`
@@ -272,12 +302,20 @@ CPU / RAM / disk / backup charges from the wallet. Every figure comes from the A
 `list_bucket_objects`, `get_bucket_object_download_url`, `delete_bucket_object`,
 `create_bucket_folder`, `get_bucket_cors`, `put_bucket_cors`, `delete_bucket_cors`,
 `get_bucket_versioning`, `put_bucket_versioning`, `get_bucket_lifecycle`,
-`put_bucket_lifecycle`, `delete_bucket_lifecycle`
+`put_bucket_lifecycle`, `delete_bucket_lifecycle`, `get_bucket_policy`, `set_bucket_policy`,
+`delete_bucket_policy`, `list_bucket_keys`, `delete_bucket_key`, `list_storage_regions`,
+`get_storage_pricing`
+
+Every bucket is paid, billed hourly on its reserved size (10 to 1024 GB); there is no free
+bucket. Access keys are created and rotated by the user in the dashboard or CLI; the tools
+only list (id, name, permissions) and delete them.
 
 ### Container registry
 
 `list_all_registries`, `list_registries`, `create_registry`, `get_registry`,
-`update_registry`, `list_registry_repositories`, `delete_registry`
+`update_registry`, `list_registry_repositories`, `delete_registry`, `get_registry_pricing`
+
+Registry storage is paid by reserved GB; there is no free allowance.
 
 ### Serverless functions
 
@@ -313,6 +351,30 @@ CPU / RAM / disk / backup charges from the wallet. Every figure comes from the A
 
 `list_api_keys`, `revoke_api_key`
 
+## Prompts
+
+The server also offers MCP prompts (slash commands in clients that show them):
+`debug_failure` (`app_id`, `deploy_id?`), `deploy_project` (`path`) and
+`migrate_to_sakoocloud` (`path`, `from?`).
+
+## Agent skills and plugins
+
+Step-by-step guides ship as agent skills next to the MCP server:
+
+- **Claude Code:** `claude plugin marketplace add sakoocloud/sakoocloud-ai`, then
+  `claude plugin install sakoocloud@sakoocloud`
+- **Codex:** reads the same skills from this repository's `skills/` folder
+- **Any agent (`skills` CLI):** `npx skills add sakoocloud/sakoocloud-ai`
+
+## Troubleshooting
+
+- **"Not logged in to SakooCloud":** run `npx -y @sakoocloud/cli login` in a terminal, then restart
+  the MCP server (restart your AI tool). In CI set `SAKOOCLOUD_API_KEY`. The server starts without
+  a login so the AI can tell you this; `sakoocloud_detect_runtime` works either way.
+- **Wrong region (you see no apps):** run `npx -y @sakoocloud/cli region use <slug>`, then restart
+  the MCP server.
+- **Server does not start:** use Node.js 18 or newer (`node --version`).
+
 ## Bundled skill
 
 This package ships an **SakooCloud skill** (`skills/sakoocloud/SKILL.md`) that teaches your AI
@@ -342,7 +404,9 @@ foot-guns:
   DESTRUCTIVE operations
   (`delete_project`, `delete_app`, `delete_database`, `delete_bucket`, `delete_registry`,
   `delete_function`, `delete_disk`, `delete_backup`, `delete_dns_zone`, `delete_dns_record`,
-  `restore_backup`, `restore_disk_backup`, `disable_db_public_access`, `revoke_api_key`, …).
+  `restore_backup`, `restore_disk_backup`, `disable_db_public_access`, `revoke_api_key`,
+  `cancel_deployment`, `delete_bucket_key`, `delete_bucket_policy`,
+  `disable_database_extension`, …).
   Low-risk reviewed reads run without this extra prompt; client approval settings may add
   another confirmation layer.
 - **Tarball / interactive ops need the CLI.** `deploy_app` supports `git` and `image`
@@ -362,7 +426,7 @@ npm install        # pulls @sakoocloud/sdk from the registry
 npm run type-check # tsc --noEmit
 npm run build      # tsc → dist/
 npm test           # build + security regression tests
-npm start          # runs dist/index.js (uses your `sakoo login` session)
+npm start          # runs dist/index.js (uses your CLI login)
 ```
 
 The tool surface tracks `@sakoocloud/sdk`. When the SDK gains a capability, add a matching

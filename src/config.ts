@@ -9,7 +9,7 @@ import { SakooCloudClient } from "@sakoocloud/sdk";
  *   1. SAKOOCLOUD_API_KEY / SAKOOCLOUD_TOKEN env  → an `sakoo_sk_…` key (CI/headless). Never expires.
  *   2. The CLI login store (`sakoo login`)  → a JWT + refresh token. Auto-refreshed and
  *      persisted back to the store, so a long-lived server never goes stale mid-session.
- *   3. Neither → a clear error telling the user to run `sakoo login`.
+ *   3. Neither → no client: the server still starts and every API tool tells the user to log in.
  *
  * The store is the exact `conf` project the CLI uses (projectName "sakoocloud"), so its path is
  * resolved per-OS by conf/env-paths (macOS ~/Library/Preferences, Linux ~/.config,
@@ -39,7 +39,8 @@ const store = new Conf<CliConfigSchema>({
 // The CLI stores bare origins (no /v1); the SDK expects the /v1 base. Normalize.
 const withV1 = (url: string): string => `${url.replace(/\/+$/, "").replace(/\/v1$/, "")}/v1`;
 
-export function createClient(): SakooCloudClient {
+/** Returns null when nobody is logged in, so the server can still start and explain it to the AI. */
+export function createClient(): SakooCloudClient | null {
   // Bases: explicit env override, else whatever region the CLI is pointed at.
   const apiUrl = withV1(process.env.SAKOOCLOUD_API_URL ?? store.get("apiUrl"));
   const accountUrl = withV1(process.env.SAKOOCLOUD_ACCOUNT_URL ?? store.get("accountUrl"));
@@ -52,13 +53,7 @@ export function createClient(): SakooCloudClient {
   }
 
   const token = store.get("token");
-  if (!token) {
-    throw new Error(
-      "Not authenticated. Run `sakoo login` — this MCP server reads the same credentials.\n" +
-        "For CI/headless, set SAKOOCLOUD_API_KEY=sakoo_sk_… instead.\n" +
-        "Get the CLI: npm i -g @sakoocloud/cli",
-    );
-  }
+  if (!token) return null;
 
   const refreshToken = store.get("refreshToken");
   return new SakooCloudClient({
