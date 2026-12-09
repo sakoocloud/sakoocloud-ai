@@ -1,43 +1,21 @@
-import { z, ZodRawShape } from "zod";
+import { z } from "zod";
 import { RUNTIMES } from "@sakoocloud/sdk";
 import type { SakooCloudClient, EnvVar, BackupSchedule, EstimatePriceInput, Runtime } from "@sakoocloud/sdk";
 import { statSync } from "node:fs";
 import { isIP } from "node:net";
 import { isAbsolute } from "node:path";
-import { domainToASCII } from "node:url";
 import { detectProjectRuntime } from "./detect-runtime.js";
 import { diagnoseApp } from "./diagnose.js";
 import { redactEnvValue, redactLogLine } from "./security.js";
+import { cdnTools } from "./tools/cdn.js";
+import { platformGapTools } from "./tools/platform-gaps.js";
+import { envKey, domainName, logLineCount, pageNumber, pageSize, resourceId } from "./tools/shared.js";
+import type { LocalToolDefinition, ToolDefinition } from "./tools/shared.js";
+import { supportTools } from "./tools/support.js";
 
 type Json = Record<string, unknown>;
 
-interface ToolBase {
-  name: string;
-  description: string;
-  inputSchema: ZodRawShape;
-}
-
-interface ToolDefinition extends ToolBase {
-  handler: (client: SakooCloudClient, args: Record<string, unknown>) => Promise<unknown>;
-}
-
-/** A tool that works on the user's machine only and needs no SakooCloud login. */
-export interface LocalToolDefinition extends ToolBase {
-  handler: (args: Record<string, unknown>) => Promise<unknown>;
-}
-
-const resourceId = z.string().uuid();
-const pageNumber = z.number().int().positive().max(2_147_483_647).optional();
-const pageSize = z.number().int().min(1).max(100).optional();
-const logLineCount = z.number().int().min(1).max(1000).default(100);
-const envKey = z.string().max(255).regex(/^[A-Za-z_][A-Za-z0-9_]*$/);
-const domainName = z.string().min(1).max(253).refine((value) => {
-  if (/[\s%:/?#@\\]/.test(value)) return false;
-  const hostname = domainToASCII(value);
-  const labels = hostname.split(".");
-  return hostname.length <= 253 && labels.length >= 2 && !/^\d+$/.test(labels.at(-1) ?? "")
-    && labels.every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
-}, "Expected a fully qualified domain name");
+export type { LocalToolDefinition };
 
 // Identity/regions
 const whoami: ToolDefinition = {
@@ -2731,4 +2709,7 @@ export const tools: ToolDefinition[] = [
   // API keys
   listApiKeys,
   revokeApiKey,
+  ...cdnTools,
+  ...supportTools,
+  ...platformGapTools,
 ];
