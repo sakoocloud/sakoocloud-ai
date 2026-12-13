@@ -254,10 +254,17 @@ once), `list_database_extensions`, `enable_database_extension`, `disable_databas
 `list_backups`, `create_backup`, `restore_backup`, `clone_backup`, `set_backup_schedule`,
 `delete_backup`
 
-### DNS
+### CDN DNS
 
-`list_dns_zones`, `create_dns_zone`, `verify_dns_zone`, `delete_dns_zone`,
-`list_dns_records`, `upsert_dns_record`, `delete_dns_record`
+Use `list_cdn_domains`, `list_cdn_plans`, `add_cdn_domain`, `verify_cdn_domain`,
+`list_cdn_dns_records`, `create_cdn_dns_record`, `update_cdn_dns_record`,
+`delete_cdn_dns_record` and `set_cdn_dns_record_proxy`. Records can use `proxied: false`
+for DNS-only. Choose a plan with the user after reviewing prices; never create one automatically.
+Existing external DNS providers can still be used. See [CDN setup](https://docs.sakoocloud.ir/cdn/setup).
+
+The standalone DNS tools (`list_dns_zones`, `create_dns_zone`, `verify_dns_zone`,
+`delete_dns_zone`, `list_dns_records`, `upsert_dns_record`, `delete_dns_record`) remain for
+compatibility only; standalone zone creation is inactive.
 
 ### One-click templates
 

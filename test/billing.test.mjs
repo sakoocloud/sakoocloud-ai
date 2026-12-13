@@ -112,3 +112,29 @@ test("set_backup_schedule refuses a cron the API would reject", async (t) => {
   await read(client, "set_backup_schedule", { db_id: appId, schedule: null });
   assert.deepEqual(seen, [[appId, "0 */12 * * *"], [appId, null]]);
 });
+
+test("usage hides only the inactive DNS zone quota without changing the SDK response", async (t) => {
+  const payload = { plan: "fp-start", usage: { dnsZones: { used: 1, limit: 5 }, apps: { used: 2, limit: 10 } }, other: { dnsZones: "preserved" } };
+  const before = structuredClone(payload);
+  const calls = [];
+  const client = await connect(t, { async getUsage(project) { calls.push(project); return payload; } });
+  assert.deepEqual(await read(client, "get_usage", { project_id: projectId }), {
+    plan: "fp-start", usage: { apps: { used: 2, limit: 10 } }, other: { dnsZones: "preserved" },
+  });
+  assert.deepEqual(calls, [projectId]);
+  assert.deepEqual(payload, before);
+});
+
+test("usage preserves missing or non-object usage values", async (t) => {
+  for (const payload of [{ plan: "fp-start" }, { usage: null }, { usage: [] }, { usage: { apps: { used: 1 } } }]) {
+    const client = await connect(t, { async getUsage() { return payload; } });
+    assert.deepEqual(await read(client, "get_usage", {}), payload);
+  }
+});
+
+test("plans omit legacy zone limits but keep current package quotas", async (t) => {
+  const plans = [{ slug: "fp-start", quotas: { maxBuckets: 2, maxDnsZones: 1 } }, { slug: "old" }];
+  const client = await connect(t, { async getPlans() { return plans; } });
+  assert.deepEqual(await read(client, "get_plans", {}), [{ slug: "fp-start", quotas: { maxBuckets: 2 } }, { slug: "old" }]);
+  assert.equal(plans[0].quotas.maxDnsZones, 1);
+});

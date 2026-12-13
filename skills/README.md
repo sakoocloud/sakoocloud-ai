@@ -11,7 +11,7 @@ Ten task-focused [Agent Skills](https://agentskills.io) for working with SakooCl
 | `operate-sakoocloud-app` | Status, logs, metrics, alerts, restart, scaling, public address, IP allowlist, cron, secrets, team |
 | `manage-sakoocloud-database` | Create and run databases: links, TLS, public access, extensions, backups, restore, clone |
 | `manage-sakoocloud-storage` | Buckets, container registry, persistent disks and disk backups |
-| `configure-sakoocloud-domain` | Custom domains, certificates, managed DNS and common DNS mistakes |
+| `configure-sakoocloud-domain` | Custom domains, certificates, CDN DNS and common DNS mistakes |
 | `optimize-sakoocloud-cost` | Estimate prices, read package, wallet and spend, right-size from metrics (read-only) |
 | `build-sakoocloud-functions` | Serverless functions, triggers, source and metrics |
 | `migrate-to-sakoocloud` | Move a project from another platform: inventory, map, plan, execute, DNS cut-over last |
