@@ -8,7 +8,7 @@ description: >
   plan and monthly estimate, then executes step by step with approval; DNS cut-over comes last.
 license: Proprietary
 metadata:
-  version: "0.11.0"
+  version: "0.12.1"
   homepage: "https://docs.sakoocloud.ir/ai"
 ---
 
@@ -41,7 +41,7 @@ ask the user about gaps. Ask the user to export env values themselves; never hav
 | S3 / object storage | Bucket |
 | Cron job | App cron (`operate-sakoocloud-app`) |
 | Serverless function | Function (`build-sakoocloud-functions`) |
-| Domain | Custom domain, optionally managed DNS (`configure-sakoocloud-domain`) |
+| Domain | Custom domain, optional CDN DNS or external DNS (`configure-sakoocloud-domain`) |
 | Image in another registry | Deploy by `image_tag`, or push to the SakooCloud registry |
 
 For every service call `sakoocloud_detect_runtime` `{ path }` with the service's folder and use its `runtime`.

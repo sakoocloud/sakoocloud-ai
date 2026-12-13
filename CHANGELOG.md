@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.1 — 2026-12-14
+
+- Direct DNS setup to CDN and omit the retired standalone zone quota from billing summaries.
+
 ## 0.12.0 — 2026-12-09
 
 Needs `@sakoocloud/sdk` 0.10.

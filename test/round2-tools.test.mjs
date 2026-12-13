@@ -292,3 +292,20 @@ test("SDK failures surface as tool errors", async (t) => {
   assert.equal(result.isError, true);
   assert.match(result.content[0].text, /CDN down/);
 });
+
+test("legacy DNS tools remain available and forward their original arguments", async (t) => {
+  const calls = [];
+  const { client } = await connect(t, {
+    async getDnsZones() { calls.push(["list"]); return [{ id: "legacy" }]; },
+    async createDnsZone(name) { calls.push(["create", name]); return { id: "legacy" }; },
+  }, async () => ({ action: "accept", content: { confirm: true } }));
+  const catalog = (await client.listTools()).tools;
+  for (const name of ["list_dns_zones", "create_dns_zone", "verify_dns_zone", "delete_dns_zone", "list_dns_records", "upsert_dns_record", "delete_dns_record"]) {
+    const tool = catalog.find((item) => item.name === `sakoocloud_${name}`);
+    assert.match(tool.description, /compatibility/i);
+    assert.match(tool.description, /inactive/i);
+  }
+  assert.deepEqual(body(await call(client, "list_dns_zones", {})), { zones: [{ id: "legacy" }] });
+  assert.deepEqual(body(await call(client, "create_dns_zone", { name: "example.ir" })), { id: "legacy" });
+  assert.deepEqual(calls, [["list"], ["create", "example.ir"]]);
+});

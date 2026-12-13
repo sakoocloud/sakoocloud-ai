@@ -908,7 +908,7 @@ const deleteBackup: ToolDefinition = {
 // DNS
 const listDnsZones: ToolDefinition = {
   name: "sakoocloud_list_dns_zones",
-  description: "List SakooCloud DNS zones",
+  description: "Legacy standalone DNS compatibility: list existing zones. Standalone zone creation is inactive; use sakoocloud_list_cdn_domains for CDN DNS.",
   inputSchema: {},
   handler: async (client) => {
     const zones = await client.getDnsZones();
@@ -918,7 +918,7 @@ const listDnsZones: ToolDefinition = {
 
 const createDnsZone: ToolDefinition = {
   name: "sakoocloud_create_dns_zone",
-  description: "Create an SakooCloud DNS zone for a domain (returns nameservers to set at the registrar)",
+  description: "Legacy standalone DNS compatibility only: standalone zone creation is inactive. Use sakoocloud_list_cdn_plans and sakoocloud_add_cdn_domain for CDN DNS; choose a plan with the user.",
   inputSchema: {
     name: z.string(),
   },
@@ -927,7 +927,7 @@ const createDnsZone: ToolDefinition = {
 
 const verifyDnsZone: ToolDefinition = {
   name: "sakoocloud_verify_dns_zone",
-  description: "Verify an SakooCloud DNS zone's nameserver delegation is live",
+  description: "Legacy standalone DNS compatibility only; standalone zone creation is inactive. Use sakoocloud_verify_cdn_domain for CDN DNS.",
   inputSchema: {
     zone_id: z.string(),
   },
@@ -936,7 +936,7 @@ const verifyDnsZone: ToolDefinition = {
 
 const deleteDnsZone: ToolDefinition = {
   name: "sakoocloud_delete_dns_zone",
-  description: "Delete an SakooCloud DNS zone and all its records (DESTRUCTIVE)",
+  description: "Legacy standalone DNS compatibility only: delete a zone and all its records (DESTRUCTIVE). Standalone zone creation is inactive; use CDN DNS for new domains.",
   inputSchema: {
     zone_id: z.string(),
   },
@@ -948,7 +948,7 @@ const deleteDnsZone: ToolDefinition = {
 
 const listDnsRecords: ToolDefinition = {
   name: "sakoocloud_list_dns_records",
-  description: "List SakooCloud DNS records for a zone",
+  description: "Legacy standalone DNS compatibility only. Standalone zone creation is inactive; use sakoocloud_list_cdn_dns_records for CDN DNS.",
   inputSchema: {
     zone_id: z.string(),
   },
@@ -960,7 +960,7 @@ const listDnsRecords: ToolDefinition = {
 
 const upsertDnsRecord: ToolDefinition = {
   name: "sakoocloud_upsert_dns_record",
-  description: "Create or update an SakooCloud DNS record",
+  description: "Legacy standalone DNS compatibility only. Standalone zone creation is inactive; use sakoocloud_create_cdn_dns_record or sakoocloud_update_cdn_dns_record for CDN DNS.",
   inputSchema: {
     zone_id: z.string(),
     name: z.string(),
@@ -982,7 +982,7 @@ const upsertDnsRecord: ToolDefinition = {
 
 const deleteDnsRecord: ToolDefinition = {
   name: "sakoocloud_delete_dns_record",
-  description: "Delete an SakooCloud DNS record",
+  description: "Legacy standalone DNS compatibility only. Standalone zone creation is inactive; use sakoocloud_delete_cdn_dns_record for CDN DNS.",
   inputSchema: {
     zone_id: z.string(),
     name: z.string(),
@@ -1194,7 +1194,13 @@ const getUsage: ToolDefinition = {
   inputSchema: {
     project_id: z.string().optional(),
   },
-  handler: async (client, args) => client.getUsage(args.project_id as string),
+  handler: async (client, args) => {
+    const result = await client.getUsage(args.project_id as string);
+    const usage = result.usage;
+    if (!usage || typeof usage !== "object" || Array.isArray(usage)) return result;
+    const { dnsZones: _dnsZones, ...visibleUsage } = usage as Record<string, unknown>;
+    return { ...result, usage: visibleUsage };
+  },
 };
 
 const getPlans: ToolDefinition = {
@@ -1202,7 +1208,17 @@ const getPlans: ToolDefinition = {
   description:
     "Get the feature packages (fp-start, fp-dev, fp-pro, fp-business): monthly price and hourly rate in Toman plus capabilities. A package adds features; CPU, RAM, disk and backups are billed hourly on top. Switching package is done in the dashboard.",
   inputSchema: {},
-  handler: async (client) => client.getPlans(),
+  handler: async (client) => {
+    const plans = await client.getPlans();
+    if (!Array.isArray(plans)) return plans;
+    return plans.map((plan: unknown) => {
+      if (!plan || typeof plan !== "object" || !("quotas" in plan)) return plan;
+      const { quotas } = plan;
+      if (!quotas || typeof quotas !== "object" || Array.isArray(quotas)) return plan;
+      const { maxDnsZones: _maxDnsZones, ...active } = quotas as Record<string, unknown>;
+      return { ...plan, quotas: active };
+    });
+  },
 };
 
 const getPlanStatus: ToolDefinition = {
