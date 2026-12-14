@@ -25,7 +25,14 @@ an incident: it is reverted, and it is discussed in the next review.
 
 ## 2. Branch model
 
-### Backend repositories (api, account, operator, auth, cli, sdk, shared-types, buildpacks, app-templates, ...)
+Every repository uses one of two models. Which one is fixed per repository:
+
+| Model | Repositories |
+|---|---|
+| **Three branches** (`development` → `staging` → `main`) | services: `api`, `account`, `operator`, `auth`, `cdn`, `console`, `admin`, `landing` |
+| **`main` only** | packages, tooling and content: `ui`, `shared-types`, `sdk`, `auth-js`, `cli`, `ai`, `buildpacks`, `base-images`, `app-templates`, `brand-kit`, `docs`, `infra`, ... |
+
+### `main`-only repositories
 
 ```
 main  ◄── PR (lead approves) ── feature/<ticket>-<slug>
@@ -33,9 +40,9 @@ main  ◄── PR (lead approves) ── feature/<ticket>-<slug>
 
 * These repos have only `main`. Do not create `staging` or `development` in them.
 * Branch from the latest `main`. Keep it short-lived (ideally under 3 days).
-* Open a PR into `main`. The lead reviews and merges. Merge = deploy.
+* Open a PR into `main`. The lead reviews and merges.
 
-### Frontend repositories (console, landing, admin, ui)
+### Three-branch repositories (api, account, operator, auth, cdn, console, admin, landing)
 
 ```
 feature/*  ──PR──►  development  ──PR──►  staging  ──PR──►  main
@@ -45,8 +52,8 @@ feature/*  ──PR──►  development  ──PR──►  staging  ──PR�
 
 | Branch | Purpose | Who merges into it | Deploys? |
 |---|---|---|---|
-| `development` | integration of finished features | any frontend engineer, after 1 peer approval | no |
-| `staging` | the next release, frozen for QA | frontend engineer, after QA sign-off | no (no staging environment yet) |
+| `development` | integration of finished features | any engineer on the repo, after 1 peer approval | no |
+| `staging` | the next release, frozen for QA | engineer on the repo, after QA sign-off | no (no staging environment yet) |
 | `main` | production | **tech lead only** | **yes, on merge** |
 
 * Branch `feature/*` from `development`, PR back into `development`.
@@ -98,21 +105,21 @@ Out of sync when you arrive? Fix that first, then start your feature.
 
 | I am working on | Branch from | PR into | Afterwards |
 |---|---|---|---|
-| Frontend feature or normal fix | `development` | `development` | nothing, it ships with the next release |
+| Feature or normal fix in a three-branch repo | `development` | `development` | nothing, it ships with the next release |
 | A bug found in QA on `staging` | `staging` | `staging` | back-sync `staging → development` |
-| Frontend production hotfix | `main` | `main` | back-sync `main → staging → development` |
-| Anything in a backend repo | `main` | `main` | nothing |
+| Production hotfix in a three-branch repo | `main` | `main` | back-sync `main → staging → development` |
+| Anything in a `main`-only repo | `main` | `main` | nothing |
 
 ### AI agents
 
 Coding agents (Claude Code, Codex, Cursor, ...) follow this guide like everybody else. Before the
-first edit in a frontend repo an agent fetches, runs the sync check above and picks the branch from
-the table. After anything reaches `main` or `staging`, it runs the back-sync and reports the result.
-The person who started the agent is responsible for what it pushes.
+first edit in a three-branch repo an agent fetches, runs the sync check above and picks the branch
+from the table. After anything reaches `main` or `staging`, it runs the back-sync and reports the
+result. The person who started the agent is responsible for what it pushes.
 
 ### Protected branches (all repos)
 
-`main` always; `staging` and `development` in frontend repos. On these branches you **MUST NOT**:
+`main` always; `staging` and `development` in three-branch repos. On these branches you **MUST NOT**:
 push directly (except the fast-forward back-sync above), force-push, rewrite history, or delete them.
 
 ### Branch names
@@ -206,9 +213,9 @@ passes.
 * PRs into `main`: **merged by the tech lead only**, with "Rebase and merge" (or "Squash and
   merge" for a noisy branch). Promotions and back-syncs are the exception: always **"Create a merge
   commit"** (§2).
-* PRs into `development`/`staging` (frontend): merged by the author after the required approval.
+* PRs into `development`/`staging` (three-branch repos): merged by the author after the required approval.
 * Delete the branch after merge, and any worktree or temporary agent file made for it.
-* Frontend repos: after any merge into `main` or `staging`, run the back-sync (§2). The merge is not
+* Three-branch repos: after any merge into `main` or `staging`, run the back-sync (§2). The merge is not
   finished until the branches are in sync.
 * Merge to `main` only when someone can watch the rollout (see §7). No merges late on Friday
   or right before a holiday unless it's a hotfix.
@@ -263,7 +270,7 @@ For a production-breaking bug only:
 
 1. Branch `hotfix/<slug>` from `main`.
 2. Smallest possible fix plus a test. PR to `main`, ping the lead: reviewed and merged right away.
-3. Frontend repos: back-sync `main → staging → development` straight after the merge (§2), so the
+3. Three-branch repos: back-sync `main → staging → development` straight after the merge (§2), so the
    fix isn't lost on the next promotion.
 4. Write a short post-incident note (what broke, why, how we'll prevent it) within two days.
 
