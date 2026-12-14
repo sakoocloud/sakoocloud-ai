@@ -23,4 +23,5 @@
 - [ ] Tests added/updated
 - [ ] No secrets, customer data, debug logs or commented-out code
 - [ ] Migration (if any) is backward compatible with the running version
+- [ ] Frontend repo and target is `main` or `staging`: I will run the back-sync after merge (CONTRIBUTING §2)
 - [ ] I will watch the rollout after merge (merge to `main` = production deploy)

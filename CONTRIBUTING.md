@@ -31,6 +31,7 @@ an incident: it is reverted, and it is discussed in the next review.
 main  ◄── PR (lead approves) ── feature/<ticket>-<slug>
 ```
 
+* These repos have only `main`. Do not create `staging` or `development` in them.
 * Branch from the latest `main`. Keep it short-lived (ideally under 3 days).
 * Open a PR into `main`. The lead reviews and merges. Merge = deploy.
 
@@ -54,10 +55,65 @@ feature/*  ──PR──►  development  ──PR──►  staging  ──PR�
   or the branches stop sharing history).
 * Never commit straight to `development`, `staging` or `main`.
 
+#### Keep the three branches in sync (MUST)
+
+The rule, at all times: **everything in `main` is in `staging`, and everything in `staging` is in
+`development`.** `development` may be ahead with work that is not released yet. No branch may ever
+be missing something from the branch after it.
+
+```
+main  ⊆  staging  ⊆  development
+```
+
+Every promotion adds a merge commit to the target, and every hotfix lands on `main` first, so the
+other branches fall behind **each time** unless someone syncs them. Whoever moved `main` or
+`staging` (release, hotfix, or a push by the lead) syncs straight after:
+
+```bash
+git fetch origin
+git push origin origin/main:refs/heads/staging          # fast-forward only
+git push origin origin/staging:refs/heads/development   # fast-forward only
+```
+
+* These two pushes are the only direct pushes allowed on protected branches. They add no new code,
+  and git rejects them if they would lose a commit. **Never** add `--force` or a `+`.
+* Rejected (`non-fast-forward`)? That branch has work the source does not. Open a PR
+  `main → staging` or `staging → development` titled `chore: back-sync <source>`, merge it with
+  **"Create a merge commit"**, then continue with the next line.
+* Never squash or rebase a promotion or a back-sync: the commits get new ids and the branches look
+  different forever, even with the same code.
+
+Check it before you start work and after every merge to `main`:
+
+```bash
+git fetch origin
+git merge-base --is-ancestor origin/main origin/staging &&
+git merge-base --is-ancestor origin/staging origin/development &&
+echo "in sync" || echo "OUT OF SYNC: run the back-sync first"
+```
+
+Out of sync when you arrive? Fix that first, then start your feature.
+
+### Which branch do I start from?
+
+| I am working on | Branch from | PR into | Afterwards |
+|---|---|---|---|
+| Frontend feature or normal fix | `development` | `development` | nothing, it ships with the next release |
+| A bug found in QA on `staging` | `staging` | `staging` | back-sync `staging → development` |
+| Frontend production hotfix | `main` | `main` | back-sync `main → staging → development` |
+| Anything in a backend repo | `main` | `main` | nothing |
+
+### AI agents
+
+Coding agents (Claude Code, Codex, Cursor, ...) follow this guide like everybody else. Before the
+first edit in a frontend repo an agent fetches, runs the sync check above and picks the branch from
+the table. After anything reaches `main` or `staging`, it runs the back-sync and reports the result.
+The person who started the agent is responsible for what it pushes.
+
 ### Protected branches (all repos)
 
 `main` always; `staging` and `development` in frontend repos. On these branches you **MUST NOT**:
-push directly, force-push, rewrite history, or delete them.
+push directly (except the fast-forward back-sync above), force-push, rewrite history, or delete them.
 
 ### Branch names
 
@@ -99,6 +155,7 @@ Breaking change: `feat(api)!: ...` plus a `BREAKING CHANGE:` footer.
 * [ ] Builds, lints and type-checks locally with zero new warnings.
 * [ ] Tests added or updated for the change, and passing.
 * [ ] No secrets, no debug logs, no commented-out code, no stray `TODO` without a ticket.
+* [ ] No task-only plans, scratch files, handoffs or review notes left in the diff.
 * [ ] Database migration, if any, is backward compatible (see §6).
 * [ ] UI change: screenshots or a short recording (desktop and mobile, light and dark).
 
@@ -147,9 +204,12 @@ passes.
 ### Merging
 
 * PRs into `main`: **merged by the tech lead only**, with "Rebase and merge" (or "Squash and
-  merge" for a noisy branch).
+  merge" for a noisy branch). Promotions and back-syncs are the exception: always **"Create a merge
+  commit"** (§2).
 * PRs into `development`/`staging` (frontend): merged by the author after the required approval.
-* Delete the branch after merge.
+* Delete the branch after merge, and any worktree or temporary agent file made for it.
+* Frontend repos: after any merge into `main` or `staging`, run the back-sync (§2). The merge is not
+  finished until the branches are in sync.
 * Merge to `main` only when someone can watch the rollout (see §7). No merges late on Friday
   or right before a holiday unless it's a hotfix.
 
@@ -203,8 +263,8 @@ For a production-breaking bug only:
 
 1. Branch `hotfix/<slug>` from `main`.
 2. Smallest possible fix plus a test. PR to `main`, ping the lead: reviewed and merged right away.
-3. Frontend repos: after it ships, merge `main` back into `staging` and `development` so the fix
-   isn't lost on the next promotion.
+3. Frontend repos: back-sync `main → staging → development` straight after the merge (§2), so the
+   fix isn't lost on the next promotion.
 4. Write a short post-incident note (what broke, why, how we'll prevent it) within two days.
 
 ## 10. Quality bar
