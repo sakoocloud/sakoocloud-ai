@@ -27,6 +27,8 @@ interface CliConfigSchema {
 // Must match sakoocloud-cli/src/lib/config.ts (projectName + these keys) so we read the same file.
 const store = new Conf<CliConfigSchema>({
   projectName: "sakoocloud",
+  // The CLI keeps this file private; without a mode every token refresh here would reopen it to other users.
+  configFileMode: 0o600,
   defaults: {
     token: "",
     refreshToken: "",
