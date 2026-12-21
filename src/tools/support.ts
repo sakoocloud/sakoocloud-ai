@@ -7,7 +7,6 @@ const ticket = { ticket_id: resourceId };
 const migration = { migration_id: resourceId };
 const dataMigration = { data_migration_id: resourceId };
 const drain = { app_id: resourceId, drain_id: resourceId };
-const attachmentUrls = z.array(z.string().url().max(2048)).max(5).optional().describe("http(s) links");
 const isoDateOrTimestamp = z.string().max(40).regex(/^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:\d{2})?)?$/);
 
 // Support tickets (account plane)
@@ -54,7 +53,6 @@ const createTicket = defineTool(
     department_id: resourceId.optional(),
     resource_arn: z.string().min(1).max(512).optional().describe("ARN of the project, app, database or bucket the ticket is about"),
     message: z.string().min(5).max(5000),
-    attachment_urls: attachmentUrls,
   },
   async (client, args) =>
     client.tickets.create({
@@ -64,16 +62,15 @@ const createTicket = defineTool(
       departmentId: args.department_id,
       resourceArn: args.resource_arn,
       message: args.message,
-      attachmentUrls: args.attachment_urls,
     }),
 );
 
 const replyTicket = defineTool(
   "sakoocloud_reply_ticket",
   `Add a reply to a support ticket. ${LOGIN_SESSION}`,
-  { ...ticket, content: z.string().min(1).max(5000), attachment_urls: attachmentUrls },
-  async (client, { ticket_id, content, attachment_urls }) =>
-    client.tickets.createMessage(ticket_id, { content, attachmentUrls: attachment_urls }),
+  { ...ticket, content: z.string().min(1).max(5000) },
+  async (client, { ticket_id, content }) =>
+    client.tickets.createMessage(ticket_id, { content }),
 );
 
 const closeTicket = defineTool(

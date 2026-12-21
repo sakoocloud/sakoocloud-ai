@@ -101,9 +101,9 @@ const support = [
   ["get_ticket", { ticket_id: ticketId }, "tickets.get", [ticketId], "read"],
   [
     "create_ticket",
-    { subject: "Help", priority: "HIGH", category_id: categoryId, department_id: id(16), resource_arn: "arn:sakoo:app:x", message: "It is broken", attachment_urls: ["https://example.ir/a.png"] },
+    { subject: "Help", priority: "HIGH", category_id: categoryId, department_id: id(16), resource_arn: "arn:sakoo:app:x", message: "It is broken" },
     "tickets.create",
-    [{ subject: "Help", priority: "HIGH", categoryId, departmentId: id(16), resourceArn: "arn:sakoo:app:x", message: "It is broken", attachmentUrls: ["https://example.ir/a.png"] }],
+    [{ subject: "Help", priority: "HIGH", categoryId, departmentId: id(16), resourceArn: "arn:sakoo:app:x", message: "It is broken" }],
     "write",
   ],
   ["reply_ticket", { ticket_id: ticketId, content: "More detail" }, "tickets.createMessage", [ticketId, { content: "More detail" }], "write"],
