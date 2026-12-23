@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.2 — 2026-12-23
+
+- The file that holds your login stays readable by you only after a token refresh.
+- `sakoocloud_create_ticket` and `sakoocloud_reply_ticket` no longer take `attachment_urls`: the API refuses it.
+
 ## 0.12.1 — 2026-12-14
 
 - Direct DNS setup to CDN and omit the retired standalone zone quota from billing summaries.
