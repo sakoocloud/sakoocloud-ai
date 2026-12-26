@@ -29,8 +29,8 @@ Every repository uses one of two models. Which one is fixed per repository:
 
 | Model | Repositories |
 |---|---|
-| **Three branches** (`development` → `staging` → `main`) | services: `api`, `account`, `operator`, `auth`, `cdn`, `console`, `admin`, `landing` |
-| **`main` only** | packages, tooling and content: `ui`, `shared-types`, `sdk`, `auth-js`, `cli`, `ai`, `buildpacks`, `base-images`, `app-templates`, `brand-kit`, `docs`, `infra`, ... |
+| **Three branches** (`development` → `staging` → `main`) | services: `api`, `account`, `operator`, `auth`, `cdn`, `console`, `admin`, `landing`, `docs` |
+| **`main` only** | packages and tooling: `ui`, `shared-types`, `sdk`, `auth-js`, `cli`, `ai`, `buildpacks`, `base-images`, `app-templates`, `brand-kit`, `infra`, ... |
 
 ### `main`-only repositories
 
@@ -42,7 +42,7 @@ main  ◄── PR (lead approves) ── feature/<ticket>-<slug>
 * Branch from the latest `main`. Keep it short-lived (ideally under 3 days).
 * Open a PR into `main`. The lead reviews and merges.
 
-### Three-branch repositories (api, account, operator, auth, cdn, console, admin, landing)
+### Three-branch repositories (api, account, operator, auth, cdn, console, admin, landing, docs)
 
 ```
 feature/*  ──PR──►  development  ──PR──►  staging  ──PR──►  main
