@@ -1,21 +1,17 @@
 import { z } from "zod";
 import { RUNTIMES } from "@sakoocloud/sdk";
 import type { SakooCloudClient, EnvVar, BackupSchedule, EstimatePriceInput, Runtime } from "@sakoocloud/sdk";
-import { statSync } from "node:fs";
 import { isIP } from "node:net";
-import { isAbsolute } from "node:path";
-import { detectProjectRuntime } from "./detect-runtime.js";
 import { diagnoseApp } from "./diagnose.js";
 import { redactEnvValue, redactLogLine } from "./security.js";
 import { cdnTools } from "./tools/cdn.js";
 import { platformGapTools } from "./tools/platform-gaps.js";
 import { envKey, domainName, logLineCount, pageNumber, pageSize, resourceId } from "./tools/shared.js";
-import type { LocalToolDefinition, ToolDefinition } from "./tools/shared.js";
+import type { ToolDefinition } from "./tools/shared.js";
 import { supportTools } from "./tools/support.js";
+import { taskTools } from "./tools/tasks.js";
 
 type Json = Record<string, unknown>;
-
-export type { LocalToolDefinition };
 
 // Identity/regions
 const whoami: ToolDefinition = {
@@ -1487,87 +1483,6 @@ const markAllNotificationsRead: ToolDefinition = {
   },
 };
 
-// Tasks (per-project kanban)
-const listTasks: ToolDefinition = {
-  name: "sakoocloud_list_tasks",
-  description: "List the kanban tasks of an SakooCloud project",
-  inputSchema: {
-    project_id: z.string(),
-  },
-  handler: async (client, args) => {
-    const tasks = await client.getTasks(args.project_id as string);
-    return { tasks };
-  },
-};
-
-const createTask: ToolDefinition = {
-  name: "sakoocloud_create_task",
-  description: "Create a kanban task in an SakooCloud project",
-  inputSchema: {
-    project_id: z.string(),
-    title: z.string(),
-    description: z.string().optional(),
-    app_id: z.string().optional(),
-    status: z.enum(["backlog", "todo", "doing", "review", "done"]).optional(),
-    priority: z.enum(["low", "medium", "high"]).optional(),
-    due_date: z.string().optional(),
-    labels: z.array(z.string()).optional(),
-    assignee_id: z.string().optional(),
-  },
-  handler: async (client, args) =>
-    client.createTask(args.project_id as string, {
-      title: args.title as string,
-      description: args.description as string | undefined,
-      appId: args.app_id as string | undefined,
-      status: args.status as "backlog" | "todo" | "doing" | "review" | "done" | undefined,
-      priority: args.priority as "low" | "medium" | "high" | undefined,
-      dueDate: args.due_date as string | undefined,
-      labels: args.labels as string[] | undefined,
-      assigneeId: args.assignee_id as string | undefined,
-    }),
-};
-
-const updateTask: ToolDefinition = {
-  name: "sakoocloud_update_task",
-  description: "Update a kanban task (title, status, priority, etc.)",
-  inputSchema: {
-    task_id: z.string(),
-    title: z.string().optional(),
-    description: z.string().nullable().optional(),
-    status: z.enum(["backlog", "todo", "doing", "review", "done"]).optional(),
-    position: z.number().optional(),
-    app_id: z.string().nullable().optional(),
-    priority: z.enum(["low", "medium", "high"]).optional(),
-    due_date: z.string().nullable().optional(),
-    labels: z.array(z.string()).optional(),
-    assignee_id: z.string().nullable().optional(),
-  },
-  handler: async (client, args) =>
-    client.updateTask(args.task_id as string, {
-      title: args.title as string | undefined,
-      description: args.description as string | null | undefined,
-      status: args.status as "backlog" | "todo" | "doing" | "review" | "done" | undefined,
-      position: args.position as number | undefined,
-      appId: args.app_id as string | null | undefined,
-      priority: args.priority as "low" | "medium" | "high" | undefined,
-      dueDate: args.due_date as string | null | undefined,
-      labels: args.labels as string[] | undefined,
-      assigneeId: args.assignee_id as string | null | undefined,
-    }),
-};
-
-const deleteTask: ToolDefinition = {
-  name: "sakoocloud_delete_task",
-  description: "Delete a kanban task from an SakooCloud project",
-  inputSchema: {
-    task_id: z.string(),
-  },
-  handler: async (client, args) => {
-    await client.deleteTask(args.task_id as string);
-    return { success: true };
-  },
-};
-
 // ---- Object Storage (buckets) ----
 const listAllBuckets: ToolDefinition = {
   name: "sakoocloud_list_all_buckets",
@@ -2294,46 +2209,6 @@ function isIpOrCidr(value: string): boolean {
 
 const allowlistSource = z.string().max(64).refine(isIpOrCidr, "Expected an IPv4 or IPv6 address or CIDR");
 
-function requireProjectDirectory(path: string): string {
-  if (!isAbsolute(path)) throw new Error("path must be an absolute directory path.");
-  let isDirectory: boolean;
-  try {
-    isDirectory = statSync(path).isDirectory();
-  } catch {
-    throw new Error("path does not exist.");
-  }
-  if (!isDirectory) throw new Error("path is not a directory.");
-  return path;
-}
-
-function describeDetection(native: Runtime | null, hasDockerfile: boolean): string {
-  if (native && hasDockerfile) {
-    return `The project has a Dockerfile and is also a ${native} project. Ask the user which to use; prefer the native runtime unless the Dockerfile is required.`;
-  }
-  if (native) return `Create the app with runtime ${native}. Do not write a Dockerfile.`;
-  return "No runtime detected. Ask the user; write a Dockerfile only if they agree.";
-}
-
-export const detectRuntimeTool: LocalToolDefinition = {
-  name: "sakoocloud_detect_runtime",
-  description:
-    "Detect which SakooCloud runtime fits a local project folder (reads only top-level file names and a few manifests, returns no file contents). Call this BEFORE sakoocloud_create_app and use its runtime; do not write a Dockerfile unless it says so. path must be the absolute project directory.",
-  inputSchema: { path: z.string().min(1).max(4096) },
-  handler: async (args) => {
-    const dir = requireProjectDirectory(args.path as string);
-    const native = detectProjectRuntime(dir, { ignoreDockerfile: true });
-    const actual = detectProjectRuntime(dir);
-    const hasDockerfile = actual.runtime === "docker";
-    return {
-      runtime: actual.runtime,
-      nativeRuntime: native.runtime,
-      hasDockerfile,
-      markers: hasDockerfile ? [...native.markers, "Dockerfile"] : native.markers,
-      advice: describeDetection(native.runtime, hasDockerfile),
-    };
-  },
-};
-
 const diagnose: ToolDefinition = {
   name: "sakoocloud_diagnose",
   description:
@@ -2493,8 +2368,6 @@ const cancelDeployment: ToolDefinition = {
   handler: async (client, args) => client.cancelDeployment(args.app_id as string, args.deploy_id as string),
 };
 
-export const localTools: LocalToolDefinition[] = [detectRuntimeTool];
-
 export const tools: ToolDefinition[] = [
   diagnose,
   getAppDiagnosis,
@@ -2642,11 +2515,6 @@ export const tools: ToolDefinition[] = [
   getUnreadCount,
   markNotificationRead,
   markAllNotificationsRead,
-  // Tasks
-  listTasks,
-  createTask,
-  updateTask,
-  deleteTask,
   // Object Storage (buckets)
   listAllBuckets,
   listBuckets,
@@ -2725,6 +2593,7 @@ export const tools: ToolDefinition[] = [
   // API keys
   listApiKeys,
   revokeApiKey,
+  ...taskTools,
   ...cdnTools,
   ...supportTools,
   ...platformGapTools,

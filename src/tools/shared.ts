@@ -22,6 +22,7 @@ export const pageNumber = z.number().int().positive().max(2_147_483_647).optiona
 export const pageSize = z.number().int().min(1).max(100).optional();
 export const logLineCount = z.number().int().min(1).max(1000).default(100);
 export const envKey = z.string().max(255).regex(/^[A-Za-z_][A-Za-z0-9_]*$/);
+export const isoDateOrTimestamp = z.string().max(40).regex(/^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:\d{2})?)?$/);
 export const domainName = z.string().min(1).max(253).refine((value) => {
   if (/[\s%:/?#@\\]/.test(value)) return false;
   const hostname = domainToASCII(value);

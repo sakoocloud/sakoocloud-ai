@@ -49,6 +49,7 @@
     "type-check": "tsc --noEmit",
     "test": "npm run build && node --test test/*.test.mjs",
     "start": "node dist/index.js",
+    "start:remote": "node dist/remote/main.js",
     "prepublishOnly": "npm run build",
     "release:first": "git tag -a v$npm_package_version -m v$npm_package_version && git push origin main --follow-tags",
     "release:patch": "npm version patch && git push --follow-tags",
@@ -57,12 +58,13 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
-    "@sakoocloud/sdk": "^0.10.0",
+    "@sakoocloud/sdk": "^0.14.0",
     "conf": "^13.1.0",
     "zod": "^3.25.76"
   },
   "files": [
     "dist",
+    "!dist/remote",
     ".claude-plugin",
     ".codex-plugin",
     ".agents",

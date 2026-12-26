@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+Needs `@sakoocloud/sdk` 0.14.
+
+- Task tools know epics, sprints, start dates, briefs, parents and estimates, and every current status and priority.
+- New tools for one task, sprints, acceptance criteria and comments.
+- `sakoocloud_list_tasks` filters by status, sprint, type and assignee, and leaves descriptions out unless `include_description` is true.
+- Task tools check ids, dates and lengths before calling the API.
+
 ## 0.12.2 — 2026-12-23
 
 - The file that holds your login stays readable by you only after a token refresh.

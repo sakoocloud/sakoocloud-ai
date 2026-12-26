@@ -89,8 +89,11 @@ timezone defaults to Asia/Tehran, command runs in the app's container). Manage w
   `sakoocloud_remove_member` `{ project_id, user_id }`, `sakoocloud_list_invites`,
   `sakoocloud_cancel_invite` `{ token }`. Inviting or removing someone is a write; confirm the email and role.
 - `sakoocloud_get_activity` `{ project_id }`: audit log of who changed what.
-- Tasks (kanban): `sakoocloud_list_tasks` `{ project_id }`, `sakoocloud_create_task`,
-  `sakoocloud_update_task`, `sakoocloud_delete_task`.
+- Tasks: `sakoocloud_list_tasks` `{ project_id, status?, sprint_id?, type?, assignee_id? }`, `sakoocloud_get_task`,
+  `sakoocloud_create_task`, `sakoocloud_update_task`, `sakoocloud_delete_task`. Sprints: `sakoocloud_list_sprints`,
+  `sakoocloud_create_sprint`, `sakoocloud_update_sprint`. Definition of done: `sakoocloud_list_task_criteria`,
+  `sakoocloud_add_task_criterion`, `sakoocloud_update_task_criterion`. Discussion: `sakoocloud_list_task_comments`,
+  `sakoocloud_add_task_comment`.
 
 ## Rules
 

@@ -1,13 +1,12 @@
-import { createRequire } from "node:module";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { SakooCloudClient } from "@sakoocloud/sdk";
-import type { ZodRawShape } from "zod";
 import { NOT_LOGGED_IN_MESSAGE, SERVER_INSTRUCTIONS } from "./instructions.js";
+import { createMcpServer } from "./mcp-server.js";
+import type { ServerTool } from "./mcp-server.js";
 import { registerPrompts } from "./prompts.js";
-import { executeWithUserConfirmation, getToolAnnotations, redactLogLine, redactSensitiveResult, requiresUserConfirmation } from "./security.js";
-import { localTools, tools } from "./tools.js";
-
-const { version } = createRequire(import.meta.url)("../package.json") as { version: string };
+import { executeWithUserConfirmation, requiresUserConfirmation } from "./security.js";
+import { tools } from "./tools.js";
+import { localTools } from "./tools/local.js";
 
 // The API's AllExceptionsFilter sends a NESTED envelope:
 //   { statusCode, success:false, error: { code, message, message_fa, timestamp, path } }
@@ -31,53 +30,32 @@ interface AxiosError extends Error {
   isAxiosError?: boolean;
 }
 
+/** The stdio server on the user's machine: every tool, with a confirmation for anything that is not a low-risk read. */
 export function createServer(client: SakooCloudClient | null): McpServer {
-  const server = new McpServer(
-    { name: "sakoocloud-ai", version },
-    { capabilities: { tools: {}, prompts: {} }, instructions: SERVER_INSTRUCTIONS },
-  );
+  const apiTools: ServerTool[] = tools.map(({ handler, ...tool }) => ({
+    ...tool,
+    run: async (args) => handler(requireLogin(client), args),
+  }));
+  const offlineTools: ServerTool[] = localTools.map(({ handler, ...tool }) => ({ ...tool, run: handler }));
+  const offline = new Set(offlineTools);
 
-  const register = (
-    tool: { name: string; description: string; inputSchema: ZodRawShape },
-    isAvailable: boolean,
-    run: (args: Record<string, unknown>) => Promise<unknown>,
-  ) => {
-    server.registerTool(
-      tool.name,
-      {
-        description: tool.description,
-        inputSchema: tool.inputSchema,
-        annotations: getToolAnnotations(tool.name),
-      },
-      async (args) => {
-        if (!isAvailable) return errorResult(NOT_LOGGED_IN_MESSAGE);
-        try {
-          const result = requiresUserConfirmation(tool.name, args)
-            ? await executeWithUserConfirmation(server.server, tool, () => run(args))
-            : await run(args);
+  return createMcpServer({
+    instructions: SERVER_INSTRUCTIONS,
+    tools: [...apiTools, ...offlineTools],
+    execute: async (tool, args, server) => {
+      if (!offline.has(tool)) requireLogin(client);
+      return requiresUserConfirmation(tool.name, args)
+        ? executeWithUserConfirmation(server.server, tool, () => tool.run(args))
+        : tool.run(args);
+    },
+    describeError: (error) => describeError(error as AxiosError),
+    registerPrompts,
+  });
+}
 
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: JSON.stringify(redactSensitiveResult(result), null, 2),
-              },
-            ],
-          };
-        } catch (err) {
-          return errorResult(describeError(err as AxiosError));
-        }
-      },
-    );
-  };
-
-  for (const tool of tools) {
-    register(tool, client !== null, (args) => (client ? tool.handler(client, args) : Promise.reject(new Error(NOT_LOGGED_IN_MESSAGE))));
-  }
-  for (const tool of localTools) register(tool, true, tool.handler);
-  registerPrompts(server);
-
-  return server;
+function requireLogin(client: SakooCloudClient | null): SakooCloudClient {
+  if (!client) throw new Error(NOT_LOGGED_IN_MESSAGE);
+  return client;
 }
 
 function describeError(error: AxiosError): string {
@@ -100,11 +78,4 @@ function describeError(error: AxiosError): string {
   } else {
     return error.message ?? "Unknown error";
   }
-}
-
-function errorResult(text: string) {
-  return {
-    content: [{ type: "text" as const, text: text.split("\n").map(redactLogLine).join("\n") }],
-    isError: true,
-  };
 }

@@ -298,9 +298,14 @@ net: 10% VAT is added on top of every charge, and there is no free tier.
 `get_notifications`, `get_unread_count`, `mark_notification_read`,
 `mark_all_notifications_read`
 
-### Tasks (per-project kanban)
+### Tasks and sprints
 
-`list_tasks`, `create_task`, `update_task`, `delete_task`
+`list_tasks`, `get_task`, `create_task`, `update_task`, `delete_task`, `list_sprints`, `create_sprint`,
+`update_sprint`, `list_task_criteria`, `add_task_criterion`, `update_task_criterion`, `list_task_comments`,
+`add_task_comment`
+
+`list_tasks` leaves descriptions out unless `include_description` is true. An epic holds tasks, a subtask follows its
+parent's sprint, and the criteria are a task's definition of done.
 
 ### Object storage (S3 buckets)
 
@@ -457,6 +462,37 @@ foot-guns:
   credentials and creating API keys are intentionally unavailable; use the Console or CLI.
   Environment secret values never return; rotate them by replacing values with `set_env`
   (write-only).
+
+## Remote server
+
+For operators. `src/remote/` is an HTTP server with a small part of these tools, for clients that cannot run a local
+process. It is not in the npm package.
+
+- `POST /mcp` only (Streamable HTTP, JSON answers, no sessions). `GET /healthz` is for probes.
+- A caller sends a machine user's key: `Authorization: Bearer sakoo_sk_mu_…`. Account keys and login tokens are refused.
+  The key's account must have the `remote-mcp` feature flag.
+- The tools are listed in `src/remote/allow-list.ts`: reads, and writes on tasks and sprints. Nothing deletes.
+- Start it with `npm run build && npm run start:remote`, or build the `Dockerfile`. Put TLS in front of it.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PORT` | `8080` | Port to listen on |
+| `SAKOOCLOUD_API_URL` | `https://api.sakoocloud.ir` | The only API it calls; https, except for localhost |
+| `MCP_ALLOWED_ORIGINS` | none | Comma-separated browser origins; a request without an `Origin` is accepted |
+| `MCP_TRUSTED_PROXY_HOPS` | `0` | Proxies in front that append to `X-Forwarded-For`. With `0` behind a proxy, all clients share one address limit |
+| `MCP_ADDRESS_REQUESTS_PER_MINUTE` | `300` | Limit per client address, before the key is read |
+| `MCP_KEY_REQUESTS_PER_MINUTE` | `120` | Limit per key |
+| `MCP_KEY_CONCURRENT_REQUESTS` | `8` | Requests one key may have running |
+| `MCP_REQUEST_TIMEOUT_MS` | `30000` | Limit for one whole request |
+| `MCP_UPSTREAM_TIMEOUT_MS` | `10000` | Limit for one API call |
+| `MCP_MAX_UPSTREAM_BYTES` | `10485760` | Largest API answer it reads |
+
+A bad value stops the start. Limits and the key check are kept in memory: each replica counts on its own, so two replicas
+allow up to twice the numbers above, and turning the feature flag off takes up to 60 seconds to be seen. A revoked key stops
+at once, because the API checks it on every call. On SIGTERM the server finishes running requests for up to 8 seconds.
+
+Each request writes one JSON line: time, method, tool, status (499 = the client left first), duration, and 8 characters of
+the key's hash. Keys, arguments, results and addresses are never logged.
 
 ## Development
 

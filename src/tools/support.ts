@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { defineTool, pageNumber, pageSize, resourceId } from "./shared.js";
+import { defineTool, isoDateOrTimestamp, pageNumber, pageSize, resourceId } from "./shared.js";
 import type { ToolDefinition } from "./shared.js";
 
 const LOGIN_SESSION = "Needs a login session (`npx -y @sakoocloud/cli login`), not an API key.";
@@ -7,7 +7,6 @@ const ticket = { ticket_id: resourceId };
 const migration = { migration_id: resourceId };
 const dataMigration = { data_migration_id: resourceId };
 const drain = { app_id: resourceId, drain_id: resourceId };
-const isoDateOrTimestamp = z.string().max(40).regex(/^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:\d{2})?)?$/);
 
 // Support tickets (account plane)
 const listTicketDepartments = defineTool(

@@ -102,6 +102,10 @@ const LOW_RISK_READ_ONLY_TOOLS = new Set([
   "sakoocloud_list_backup_schedules",
   "sakoocloud_list_alert_rules",
   "sakoocloud_list_tasks",
+  "sakoocloud_get_task",
+  "sakoocloud_list_sprints",
+  "sakoocloud_list_task_criteria",
+  "sakoocloud_list_task_comments",
   "sakoocloud_list_all_buckets",
   "sakoocloud_list_buckets",
   "sakoocloud_get_bucket",
@@ -168,6 +172,14 @@ const LOW_RISK_READ_ONLY_TOOLS = new Set([
   "sakoocloud_list_agent_plans",
   "sakoocloud_get_current_agent_plan",
 ]);
+/** Writes that add or edit planning data and never remove anything, whatever their name looks like. */
+const NON_DESTRUCTIVE_WRITES = new Set([
+  "sakoocloud_create_sprint",
+  "sakoocloud_update_sprint",
+  "sakoocloud_add_task_criterion",
+  "sakoocloud_update_task_criterion",
+  "sakoocloud_add_task_comment",
+]);
 const SENSITIVE_FIELD_NAMES = new Set([
   "password",
   "passphrase",
@@ -208,7 +220,7 @@ export function getToolAnnotations(name: string): ToolAnnotations {
 
   return {
     readOnlyHint: false,
-    destructiveHint: DESTRUCTIVE_TOOL_NAME.test(name),
+    destructiveHint: !NON_DESTRUCTIVE_WRITES.has(name) && DESTRUCTIVE_TOOL_NAME.test(name),
   };
 }
 

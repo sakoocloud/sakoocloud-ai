@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { localTools, tools } from "../dist/tools.js";
+import { tools } from "../dist/tools.js";
+import { localTools } from "../dist/tools/local.js";
 
 function markdownFiles(dir) {
   if (!existsSync(dir)) return [];
