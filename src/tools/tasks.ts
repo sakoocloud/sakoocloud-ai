@@ -23,10 +23,6 @@ const sprintId = resourceId.describe("A planned or active sprint from sakoocloud
 const project = { project_id: resourceId };
 const task = { task_id: resourceId };
 
-// The API takes an estimate on create and update; the SDK's input types do not list it yet.
-type CreateInput = CreateTaskInput & { estimate?: number };
-type UpdateInput = UpdateTaskInput & { estimate?: number | null };
-
 const listTasks = defineTool(
   "sakoocloud_list_tasks",
   "List a project's tasks, epics and subtasks. Use it to find work or task ids; narrow it with the filters, because a project can hold more than a thousand tasks. Descriptions are left out unless include_description is true; read one task in full with sakoocloud_get_task. parentId links a task to its epic or a subtask to its parent.",
@@ -79,7 +75,7 @@ const createTask = defineTool(
     assignee_id: resourceId.optional(),
   },
   async (client, args) => {
-    const input: CreateInput = {
+    const input: CreateTaskInput = {
       title: args.title,
       description: args.description,
       brief: args.brief,
@@ -121,7 +117,7 @@ const updateTask = defineTool(
     assignee_id: resourceId.nullable().optional(),
   },
   async (client, args) => {
-    const input: UpdateInput = {
+    const input: UpdateTaskInput = {
       title: args.title,
       description: args.description,
       brief: args.brief,
