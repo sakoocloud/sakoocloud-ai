@@ -44,7 +44,7 @@ const deployApp = defineTool(
 
 const setEnv = defineTool(
   "sakoocloud_set_env",
-  "Add or replace environment variables of an app, at most 50 in one call. Variables you leave out stay as they are; an old value cannot be read back.",
+  "Add or replace environment variables of an app, at most 50 in one call. Variables you leave out stay as they are; an old value cannot be read back. An existing secret or release-only variable cannot be changed here: the customer changes it in the console.",
   {
     app_id: resourceId,
     vars: z
