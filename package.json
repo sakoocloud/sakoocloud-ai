@@ -60,7 +60,7 @@
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@sakoocloud/sdk": "^0.14.0",
     "conf": "^13.1.0",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "files": [
     "dist",

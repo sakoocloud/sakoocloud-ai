@@ -1027,7 +1027,7 @@ const deployTemplate: ToolDefinition = {
     app_memory: z.string().optional().describe("Override: app memory, e.g. '1Gi'. Any size; set together with app_cpu."),
     db_cpu: z.string().optional().describe("Override: database CPU, e.g. '500m'. Any size at or above the engine minimum; set together with db_memory."),
     db_memory: z.string().optional().describe("Override: database memory, e.g. '1Gi'. Any size at or above the engine minimum; set together with db_cpu."),
-    variables: z.record(z.string()).optional(),
+    variables: z.record(z.string(), z.string()).optional(),
   },
   handler: async (client, args) => {
     const { slug, ...input } = args as {
@@ -2085,7 +2085,7 @@ const createSecret: ToolDefinition = {
     project_id: z.string(),
     name: z.string(),
     type: z.enum(["registry", "kv"]),
-    data: z.record(z.string()).describe("registry: {registry, username, password}; kv: arbitrary key/value"),
+    data: z.record(z.string(), z.string()).describe("registry: {registry, username, password}; kv: arbitrary key/value"),
   },
   handler: async (client, args) => {
     const { project_id, ...input } = args;
@@ -2099,7 +2099,7 @@ const updateSecret: ToolDefinition = {
   inputSchema: {
     project_id: z.string(),
     secret_id: z.string(),
-    data: z.record(z.string()),
+    data: z.record(z.string(), z.string()),
   },
   handler: async (client, args) =>
     client.updateSecret(args.project_id as string, args.secret_id as string, { data: args.data as never }),
@@ -2269,7 +2269,7 @@ const getBucketPolicy: ToolDefinition = {
 const setBucketPolicy: ToolDefinition = {
   name: "sakoocloud_set_bucket_policy",
   description: "Replace a bucket's access policy (an S3-style policy document). A wrong policy can lock users out or expose objects: show the user the policy first.",
-  inputSchema: { bucket_id: resourceId, policy: z.record(z.unknown()) },
+  inputSchema: { bucket_id: resourceId, policy: z.record(z.string(), z.unknown()) },
   handler: async (client, args) => client.setBucketPolicy(args.bucket_id as string, args.policy as Json),
 };
 
