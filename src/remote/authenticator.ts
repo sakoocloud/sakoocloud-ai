@@ -1,62 +1,92 @@
 import { createHash } from "node:crypto";
-import { createApiClient } from "./api-client.js";
+import { CredentialExchange } from "./credential-exchange.js";
+import { IdentityLookup } from "./identity-lookup.js";
+import { Refusal } from "./refusal.js";
 import type { Settings } from "./settings.js";
-import { readUpstreamError } from "./upstream-error.js";
+import { unauthorized } from "./sign-in.js";
 
-const MACHINE_KEY_HEADER = /^Bearer (sakoo_sk_mu_[0-9a-f]{64})$/;
-const ALLOWED_TTL_MS = 60_000;
-const REFUSED_TTL_MS = 5_000;
-const MAX_CACHED_KEYS = 10_000;
+const MACHINE_KEY = /^sakoo_sk_mu_[0-9a-f]{64}$/;
+const ACCESS_TOKEN = /^sakoo_mcp_at_[A-Za-z0-9_-]{43}$/;
 
-export type AccessDecision = "allowed" | "invalid-key" | "not-enabled" | "unavailable";
+/** `connection` = a customer signed in through the browser; `machine` = a machine user's key. */
+export type CallerKind = "connection" | "machine";
 
-interface CachedDecision {
-  decision: Promise<AccessDecision>;
-  expiresAt: number;
+/** What a request carries in its Authorization header. */
+export interface PresentedSecret {
+  kind: CallerKind;
+  secret: string;
+  hash: string;
 }
 
-/** The key of a request that carries exactly one well-formed Authorization header, otherwise null. */
-export function readMachineKey(rawHeaders: readonly string[]): string | null {
-  const values = rawHeaders.filter((_, index) => index % 2 === 1 && rawHeaders[index - 1]?.toLowerCase() === "authorization");
-  return values.length === 1 ? (MACHINE_KEY_HEADER.exec(values[0] ?? "")?.[1] ?? null) : null;
+/** Everything the rest of the server needs to know about who is calling, whatever they sent. */
+export interface Caller {
+  kind: CallerKind;
+  /** The secret for the API, and for nothing else. An access token is never one. */
+  apiKey: string;
+  /** Names the caller in limits and logs. A connection keeps it when its tokens change. */
+  hash: string;
+  permissions: ReadonlySet<string>;
 }
 
-export const hashKey = (key: string): string => createHash("sha256").update(key).digest("hex");
+const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
 
-/** Asks the API who a key belongs to, and remembers the answer for a short time under the key's hash. */
 export class Authenticator {
-  private readonly cache = new Map<string, CachedDecision>();
+  private readonly identities: IdentityLookup;
+  private readonly exchange: CredentialExchange | null;
 
-  constructor(private readonly settings: Settings) {}
-
-  check(key: string, keyHash: string): Promise<AccessDecision> {
-    const cached = this.cache.get(keyHash);
-    if (cached && cached.expiresAt > Date.now()) return cached.decision;
-
-    // Stored while still pending, so parallel requests with one key share a single lookup.
-    const entry: CachedDecision = { decision: this.lookUp(key), expiresAt: Infinity };
-    this.cache.delete(keyHash);
-    if (this.cache.size >= MAX_CACHED_KEYS) {
-      const [oldest] = this.cache.keys();
-      if (oldest !== undefined) this.cache.delete(oldest);
-    }
-    this.cache.set(keyHash, entry);
-    void entry.decision.then((decision) => {
-      entry.expiresAt = Date.now() + (decision === "allowed" ? ALLOWED_TTL_MS : REFUSED_TTL_MS);
-    });
-    return entry.decision;
+  constructor(private readonly settings: Settings) {
+    this.identities = new IdentityLookup(settings);
+    this.exchange = settings.signIn && new CredentialExchange(settings.signIn, settings.upstreamTimeoutMs);
   }
 
-  private async lookUp(key: string): Promise<AccessDecision> {
-    try {
-      const identity = await createApiClient(key, this.settings).getMachineIdentity();
-      const isMachine = typeof identity?.machine_id === "string" && identity.machine_id !== "";
-      return isMachine && identity.remoteMcp === true ? "allowed" : "not-enabled";
-    } catch (error) {
-      const status = readUpstreamError(error)?.status;
-      if (status === 401) return "invalid-key";
-      if (status === 403) return "not-enabled";
-      return "unavailable";
+  /** Accepts exactly one well-formed Authorization header. */
+  read(rawHeaders: readonly string[]): PresentedSecret {
+    const values = rawHeaders.filter((_, index) => index % 2 === 1 && rawHeaders[index - 1]?.toLowerCase() === "authorization");
+    const secret = values.length === 1 ? /^Bearer (\S+)$/.exec(values[0] ?? "")?.[1] : undefined;
+    if (secret !== undefined && MACHINE_KEY.test(secret)) return { kind: "machine", secret, hash: sha256(secret) };
+    if (secret !== undefined && this.exchange && ACCESS_TOKEN.test(secret)) return { kind: "connection", secret, hash: sha256(secret) };
+    throw this.refuseHeader(values.length > 0);
+  }
+
+  refuseHeader(tokenWasSent: boolean): Refusal {
+    const key = "a machine user's key (sakoo_sk_mu_…) in one Authorization: Bearer header, and nowhere else.";
+    return unauthorized(this.exchange ? `Sign in to SakooCloud, or send ${key}` : `Send ${key}`, this.settings.signIn, tokenWasSent);
+  }
+
+  async authenticate(presented: PresentedSecret): Promise<Caller> {
+    if (presented.kind === "machine") return this.identify(presented, presented.secret, presented.hash);
+
+    const result = (await this.exchange?.exchange(presented.secret, presented.hash)) ?? { outcome: "refused" };
+    if (result.outcome === "unavailable") throw notChecked();
+    if (result.outcome === "refused") throw this.refuseEnded("connection");
+    return this.identify(presented, result.connection.credential, sha256(`connection:${result.connection.connectionId}`));
+  }
+
+  /** The API refused the credential of a running request: forgets it, so the next request asks the account service again. */
+  async endConnection(presented: PresentedSecret, credential: string): Promise<Refusal> {
+    await this.exchange?.drop(presented.hash, credential);
+    return this.refuseEnded("connection");
+  }
+
+  private async identify(presented: PresentedSecret, apiKey: string, hash: string): Promise<Caller> {
+    const { kind } = presented;
+    const result = await this.identities.find(apiKey, sha256(apiKey));
+    switch (result.decision) {
+      case "allowed":
+        return { kind, apiKey, hash, permissions: result.permissions };
+      case "invalid-key":
+        throw kind === "connection" ? await this.endConnection(presented, apiKey) : this.refuseEnded(kind);
+      case "not-enabled":
+        throw new Refusal(403, "The remote MCP server is not enabled for this account.");
+      case "unavailable":
+        throw notChecked();
     }
+  }
+
+  private refuseEnded(kind: CallerKind): Refusal {
+    const message = kind === "connection" ? "The connection has ended. Sign in to SakooCloud again." : "The key is not valid.";
+    return unauthorized(message, this.settings.signIn, true);
   }
 }
+
+const notChecked = () => new Refusal(503, "Access could not be checked. Try again in a moment.", { "Retry-After": "5" });

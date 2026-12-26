@@ -31,18 +31,18 @@ export function readBody(req: IncomingMessage, limit: number, signal: AbortSigna
   });
 }
 
-/** One JSON-RPC message. Batches are refused, and so is a body that repeats the key. */
-export function parseMessage(body: Buffer, key: string): JSONRPCMessage {
+/** One JSON-RPC message. Batches are refused, and so is a body that repeats the caller's key or token. */
+export function parseMessage(body: Buffer, secret: string): JSONRPCMessage {
   let value: unknown;
-  let repeatsKey: boolean;
+  let repeatsSecret: boolean;
   try {
     value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
-    repeatsKey = JSON.stringify(value).includes(key);
+    repeatsSecret = JSON.stringify(value).includes(secret);
   } catch {
     throw new Refusal(400, "The body is not valid JSON.", {}, JSON_RPC.parseError);
   }
   if (Array.isArray(value)) throw new Refusal(400, "Batches are not supported. Send one message per request.", {}, JSON_RPC.invalidRequest);
-  if (repeatsKey) throw new Refusal(400, "Send the key only in the Authorization header.", {}, JSON_RPC.invalidRequest);
+  if (repeatsSecret) throw new Refusal(400, "Send the key or token only in the Authorization header.", {}, JSON_RPC.invalidRequest);
   const message = JSONRPCMessageSchema.safeParse(value);
   if (!message.success) throw new Refusal(400, "The body is not a JSON-RPC message.", {}, JSON_RPC.invalidRequest);
   return message.data;

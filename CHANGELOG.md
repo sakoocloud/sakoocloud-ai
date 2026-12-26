@@ -8,6 +8,8 @@ Needs `@sakoocloud/sdk` 0.14.
 - New tools for one task, sprints, acceptance criteria and comments.
 - `sakoocloud_list_tasks` filters by status, sprint, type and assignee, and leaves descriptions out unless `include_description` is true.
 - Task tools check ids, dates and lengths before calling the API.
+- Hosted server: customers sign in through the browser, a machine user's key keeps working for CI, and it offers building
+  and operating tools, filtered by what the caller may do.
 
 ## 0.12.2 — 2026-12-23
 

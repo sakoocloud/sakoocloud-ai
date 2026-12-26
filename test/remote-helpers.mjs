@@ -2,6 +2,7 @@ import { once } from "node:events";
 import http from "node:http";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { ALLOWED_TOOLS } from "../dist/remote/allow-list.js";
 import { createHttpServer } from "../dist/remote/http-server.js";
 import { loadSettings } from "../dist/remote/settings.js";
 
@@ -19,7 +20,8 @@ const listen = async (t, server) => {
   return `http://127.0.0.1:${server.address().port}`;
 };
 
-export const machine = { machine_id: id(900), project_ids: [id(1)], permissions: ["tasks.read"], remoteMcp: true };
+export const ALL_PERMISSIONS = [...new Set(Object.values(ALLOWED_TOOLS).flatMap(({ permission }) => permission ?? []))];
+export const machine = { machine_id: id(900), project_ids: [id(1)], permissions: ALL_PERMISSIONS, remoteMcp: true };
 
 /** A fake API. `respond(request)` returns `{ status?, data?, body?, headers? }`; /auth/me answers with `me`. */
 export async function startApi(t, { me = () => ({ data: machine }), respond = () => ({ data: {} }) } = {}) {
@@ -34,6 +36,7 @@ export async function startApi(t, { me = () => ({ data: machine }), respond = ()
       query: Object.fromEntries(url.searchParams),
       key: req.headers.authorization?.replace("Bearer ", ""),
       body: body ? JSON.parse(body) : undefined,
+      headers: req.headers,
     };
     calls.push(call);
     const answer = await (call.path === "auth/me" ? me(call) : respond(call));
@@ -43,6 +46,39 @@ export async function startApi(t, { me = () => ({ data: machine }), respond = ()
   const url = await listen(t, server);
   return { url, calls, toolCalls: () => calls.filter((call) => call.path !== "auth/me") };
 }
+
+export const TOKEN = `sakoo_mcp_at_${"T".repeat(43)}`;
+export const INTERNAL_KEY = "internal-key-of-the-tests";
+export const RESOURCE = "https://mcp.example/mcp";
+export const credentialOf = (letter) => `sakoo_sk_mc_${letter.repeat(43)}`;
+export const grant = (credential = credentialOf("c"), lifetimeMs = 600_000, connectionId = id(901)) => ({
+  data: { credential, connectionId, expiresAt: new Date(Date.now() + lifetimeMs).toISOString() },
+});
+
+/** A fake account service. `respond(request)` returns what the fake API's `respond` does. */
+export async function startAccount(t, respond = () => grant()) {
+  const calls = [];
+  const server = http.createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const call = { method: req.method, path: req.url, headers: req.headers, body: body ? JSON.parse(body) : undefined };
+    calls.push(call);
+    const answer = await respond(call);
+    res.writeHead(answer.status ?? 200, { "content-type": "application/json", ...answer.headers });
+    res.end(answer.body ?? JSON.stringify({ data: answer.data, status: 200 }));
+  });
+  return { url: await listen(t, server), calls };
+}
+
+export const signInEnv = (account) => ({
+  MCP_RESOURCE_URL: RESOURCE,
+  MCP_AUTHORIZATION_SERVER: "https://account.example",
+  SAKOOCLOUD_ACCOUNT_INTERNAL_URL: account.url,
+  MCP_TO_ACCOUNT_INTERNAL_API_KEY: INTERNAL_KEY,
+});
+
+export const startWithSignIn = (t, api, account, overrides = {}) =>
+  startRemote(t, api, { signIn: loadSettings(signInEnv(account)).signIn, ...overrides });
 
 export async function startRemote(t, api, overrides = {}) {
   const logs = [];

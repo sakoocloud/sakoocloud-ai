@@ -465,34 +465,46 @@ foot-guns:
 
 ## Remote server
 
-For operators. `src/remote/` is an HTTP server with a small part of these tools, for clients that cannot run a local
-process. It is not in the npm package.
+For operators. `src/remote/` is an HTTP server with a part of these tools, for clients that cannot run a local process. It
+is not in the npm package.
 
 - `POST /mcp` only (Streamable HTTP, JSON answers, no sessions). `GET /healthz` is for probes.
-- A caller sends a machine user's key: `Authorization: Bearer sakoo_sk_mu_…`. Account keys and login tokens are refused.
-  The key's account must have the `remote-mcp` feature flag.
-- The tools are listed in `src/remote/allow-list.ts`: reads, and writes on tasks and sprints. Nothing deletes.
+- **Sign-in, for people.** A client that sends no token gets a 401 that points to
+  `/.well-known/oauth-protected-resource/mcp`. From there it opens the SakooCloud sign-in, where the customer chooses the
+  projects and the access. The server has the account service exchange the client's token (`sakoo_mcp_at_…`) for a
+  credential of at most 10 minutes, keeps that in memory only, and never sends the token to the API.
+- **A key, for CI.** `Authorization: Bearer sakoo_sk_mu_…` with a machine user's key. Account keys and login tokens are
+  refused.
+- Both need the `remote-mcp` feature flag on the account.
+- The tools are in `src/remote/allow-list.ts`, each with the permission it needs. A caller sees only the tools its access
+  allows. Nothing deletes or restores data, shows secrets, or reads local files. Apps are deployed from public container
+  images; a Git repository is connected in the console.
 - Start it with `npm run build && npm run start:remote`, or build the `Dockerfile`. Put TLS in front of it.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PORT` | `8080` | Port to listen on |
 | `SAKOOCLOUD_API_URL` | `https://api.sakoocloud.ir` | The only API it calls; https, except for localhost or a cluster service name |
+| `SAKOOCLOUD_ACCOUNT_INTERNAL_URL` | none | The account service that exchanges tokens; same rule for the address. Set it together with the next one, or neither: then only machine keys work |
+| `MCP_TO_ACCOUNT_INTERNAL_API_KEY` | none | The key for that exchange. Sent nowhere else |
+| `MCP_RESOURCE_URL` | `https://mcp.sakoocloud.ir/mcp` | The public address of this server, ending in `/mcp`; tokens are issued for it |
+| `MCP_AUTHORIZATION_SERVER` | `https://account.sakoocloud.ir` | Where clients sign their users in |
 | `MCP_ALLOWED_ORIGINS` | none | Comma-separated browser origins; a request without an `Origin` is accepted |
 | `MCP_TRUSTED_PROXY_HOPS` | `0` | Proxies in front that append to `X-Forwarded-For`. With `0` behind a proxy, all clients share one address limit |
-| `MCP_ADDRESS_REQUESTS_PER_MINUTE` | `300` | Limit per client address, before the key is read |
-| `MCP_KEY_REQUESTS_PER_MINUTE` | `120` | Limit per key |
-| `MCP_KEY_CONCURRENT_REQUESTS` | `8` | Requests one key may have running |
+| `MCP_ADDRESS_REQUESTS_PER_MINUTE` | `1200` | Limit per client address, before the token is read. Customers of a hosted assistant share its addresses, so the next limit is the real one |
+| `MCP_KEY_REQUESTS_PER_MINUTE` | `120` | Limit per connection or key |
+| `MCP_KEY_CONCURRENT_REQUESTS` | `8` | Requests one connection or key may have running |
 | `MCP_REQUEST_TIMEOUT_MS` | `30000` | Limit for one whole request |
-| `MCP_UPSTREAM_TIMEOUT_MS` | `10000` | Limit for one API call |
+| `MCP_UPSTREAM_TIMEOUT_MS` | `10000` | Limit for one API call, and for one exchange |
 | `MCP_MAX_UPSTREAM_BYTES` | `10485760` | Largest API answer it reads |
 
 A bad value stops the start. Limits and the key check are kept in memory: each replica counts on its own, so two replicas
 allow up to twice the numbers above, and turning the feature flag off takes up to 60 seconds to be seen. A revoked key stops
-at once, because the API checks it on every call. On SIGTERM the server finishes running requests for up to 8 seconds.
+at once, because the API checks it on every call. An ended connection is found the same way: the server forgets its
+credential and answers 401, so the client signs in again. On SIGTERM the server finishes running requests for up to 8 seconds.
 
 Each request writes one JSON line: time, method, tool, status (499 = the client left first), duration, and 8 characters of
-the key's hash. Keys, arguments, results and addresses are never logged.
+a hash that names the connection or key. Tokens, keys, arguments, results and addresses are never logged.
 
 ## Development
 

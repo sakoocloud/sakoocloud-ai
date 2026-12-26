@@ -9,7 +9,7 @@ export interface RequestLog {
   tool: string | null;
   status: number;
   durationMs: number;
-  /** First 8 characters of the key's hash. */
+  /** First 8 characters of the hash that names the caller: of the key, or of the connection. */
   key: string | null;
 }
 

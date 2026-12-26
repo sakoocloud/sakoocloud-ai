@@ -43,6 +43,25 @@ test("bad configuration stops the start and names every problem", () => {
     ["MCP_ALLOWED_ORIGINS", "*"], ["MCP_ALLOWED_ORIGINS", "https://a.example/"], ["MCP_ALLOWED_ORIGINS", "null"],
     ["MCP_TRUSTED_PROXY_HOPS", "11"], ["MCP_KEY_REQUESTS_PER_MINUTE", "0"], ["MCP_REQUEST_TIMEOUT_MS", "5"],
   ]) assert.throws(() => loadSettings({ [name]: value }), new RegExp(name), `${name}=${value}`);
+  const account = { SAKOOCLOUD_ACCOUNT_INTERNAL_URL: "http://sakoocloud-account:3006", MCP_TO_ACCOUNT_INTERNAL_API_KEY: "internal-secret" };
+  assert.equal(loadSettings({}).signIn, null);
+  assert.equal(loadSettings({}).addressRequestsPerMinute, 1200);
+  assert.deepEqual(loadSettings(account).signIn, {
+    resourceUrl: "https://mcp.sakoocloud.ir/mcp",
+    authorizationServer: "https://account.sakoocloud.ir",
+    accountUrl: "http://sakoocloud-account:3006/v1",
+    accountKey: "internal-secret",
+  });
+  assert.equal(loadSettings({ ...account, SAKOOCLOUD_ACCOUNT_INTERNAL_URL: "http://sakoocloud-account:3006/v1" }).signIn.accountUrl, "http://sakoocloud-account:3006/v1");
+  for (const name of Object.keys(account)) assert.throws(() => loadSettings({ ...account, [name]: "" }), /must be set together/, name);
+  for (const [name, value] of [
+    ["SAKOOCLOUD_ACCOUNT_INTERNAL_URL", "http://account.example"], ["SAKOOCLOUD_ACCOUNT_INTERNAL_URL", "https://u:p@account.example"], ["SAKOOCLOUD_ACCOUNT_INTERNAL_URL", "nonsense"],
+    ["MCP_RESOURCE_URL", "http://mcp.example/mcp"], ["MCP_RESOURCE_URL", "https://mcp.example"], ["MCP_RESOURCE_URL", "https://mcp.example/mcp?x=1"],
+    ["MCP_AUTHORIZATION_SERVER", "http://account.example"], ["MCP_AUTHORIZATION_SERVER", "https://account.example/v1"],
+    ["MCP_TO_ACCOUNT_INTERNAL_API_KEY", "internal secret\n"],
+  ]) {
+    assert.throws(() => loadSettings({ ...account, [name]: value }), (error) => error.message.includes(name) && !error.message.includes("internal secret"), `${name}=${value}`);
+  }
   assert.throws(() => loadSettings({ PORT: "x", MCP_ALLOWED_ORIGINS: "x" }), /PORT[\s\S]*MCP_ALLOWED_ORIGINS/);
 });
 

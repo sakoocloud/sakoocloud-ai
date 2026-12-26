@@ -5,8 +5,6 @@ const MAX_LINE_LENGTH = 500;
 const MAX_TEXT_LENGTH = 20_000;
 const MAX_ENTRIES = 50;
 const MAX_DEPTH = 4;
-/** The only arguments that may span lines. */
-const MULTILINE_ARGUMENTS = new Set(["description", "body"]);
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/;
 const CONTROL_CHARACTER_IN_TEXT = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/;
 
@@ -23,12 +21,11 @@ export function assertSafeArguments(tool: AllowedTool, args: Record<string, unkn
     if (value === undefined || value === null) continue;
     if (typeof value !== "string" || !ID_FORMATS[kind].test(value)) throw new RefusedArgument(`${name} is not a valid id.`);
   }
-  for (const [name, value] of Object.entries(args)) assertSafeValue(name, value, 0);
+  for (const [name, value] of Object.entries(args)) assertSafeValue(name, value, tool.multiline?.includes(name) ?? false, 0);
 }
 
-function assertSafeValue(name: string, value: unknown, depth: number): void {
+function assertSafeValue(name: string, value: unknown, isText: boolean, depth: number): void {
   if (typeof value === "string") {
-    const isText = MULTILINE_ARGUMENTS.has(name);
     if (value.length > (isText ? MAX_TEXT_LENGTH : MAX_LINE_LENGTH)) throw new RefusedArgument(`${name} is too long.`);
     if ((isText ? CONTROL_CHARACTER_IN_TEXT : CONTROL_CHARACTER).test(value)) {
       throw new RefusedArgument(`${name} contains control characters.`);
@@ -38,5 +35,5 @@ function assertSafeValue(name: string, value: unknown, depth: number): void {
   if (typeof value !== "object" || value === null) return;
   const entries = Object.values(value);
   if (entries.length > MAX_ENTRIES || depth === MAX_DEPTH) throw new RefusedArgument(`${name} is too large.`);
-  for (const entry of entries) assertSafeValue(name, entry, depth + 1);
+  for (const entry of entries) assertSafeValue(name, entry, isText, depth + 1);
 }

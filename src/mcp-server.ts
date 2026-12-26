@@ -1,12 +1,13 @@
 import { createRequire } from "node:module";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { getToolAnnotations, redactLogLine, redactSensitiveResult } from "./security.js";
-import type { ToolAnnotations } from "./security.js";
 import type { ToolBase } from "./tools/shared.js";
 
 const { version } = createRequire(import.meta.url)("../package.json") as { version: string };
 
 export interface ServerTool extends ToolBase {
+  title?: string;
   run: (args: Record<string, unknown>) => Promise<unknown>;
   /** Set where the server knows better than the rules by name in security.ts. */
   annotations?: ToolAnnotations;
@@ -32,8 +33,8 @@ export function createMcpServer(profile: ServerProfile): McpServer {
   );
 
   for (const tool of tools) {
-    const { name, description, inputSchema, annotations = getToolAnnotations(name) } = tool;
-    server.registerTool(name, { description, inputSchema, annotations: { ...annotations } }, async (args) => {
+    const { name, title, description, inputSchema, annotations = getToolAnnotations(name) } = tool;
+    server.registerTool(name, { title, description, inputSchema, annotations: { ...annotations } }, async (args) => {
       try {
         const text = JSON.stringify(redactSensitiveResult(await execute(tool, args, server)), null, 2);
         return { content: [{ type: "text" as const, text: present ? present(tool, text) : text }] };

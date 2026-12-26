@@ -276,7 +276,7 @@ export function redactLogLine(line: string): string {
     .replace(/\b(?:bearer|basic)\s+[^\s,;"']+/gi, "[REDACTED]")
     .replace(/\b(authorization|cookie|set-cookie)["']?\s*[:=].*/gi, "$1: [REDACTED]")
     .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s/"']*@/gi, "[REDACTED]@")
-    .replace(/\bsakoo_sk_[A-Za-z0-9_-]+/g, "[REDACTED]")
+    .replace(/\bsakoo_(?:sk|mcp)_[A-Za-z0-9_-]+/g, "[REDACTED]")
     .replace(/\b[A-Za-z0-9_-]{0,255}(?:password|passphrase|secret|token|api[-_]?key|access[-_]?key|private[-_]?key|database[-_]?url|connection[-_]?string|x-amz-signature)[A-Za-z0-9_-]{0,255}["']?\s*[:=].*/gi, "[REDACTED]")
     .slice(0, 2048);
 }

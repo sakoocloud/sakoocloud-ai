@@ -6,16 +6,17 @@ import { isJsonContentType } from "@modelcontextprotocol/sdk/shared/mediaType.js
 import { SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/sdk/types.js";
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { createApiClient } from "./api-client.js";
-import { Authenticator, hashKey, readMachineKey } from "./authenticator.js";
-import type { AccessDecision } from "./authenticator.js";
+import { Authenticator } from "./authenticator.js";
+import type { Caller, PresentedSecret } from "./authenticator.js";
 import { clientAddress } from "./client-address.js";
 import { RateLimiter } from "./rate-limiter.js";
 import { JSON_RPC, Refusal, SECURITY_HEADERS, refusalBody, sendRefusal } from "./refusal.js";
-import { createRemoteMcpServer } from "./remote-mcp-server.js";
+import { createRemoteMcpServer, refuseHiddenTool } from "./remote-mcp-server.js";
 import { nameMessage, writeRequestLog } from "./request-log.js";
 import type { LogWriter, RequestLog } from "./request-log.js";
 import { parseMessage, readBody } from "./request-message.js";
 import type { Settings } from "./settings.js";
+import { METADATA_PATHS, resourceMetadata } from "./sign-in.js";
 
 /** After the request's own deadline its work is aborted; a client that still does not take the answer is cut off. */
 const CUT_OFF_GRACE_MS = 2_000;
@@ -101,40 +102,62 @@ class McpRequestHandler {
 
   async handle(req: IncomingMessage, res: ServerResponse, log: Pick<RequestLog, "method" | "tool" | "key">, signal: AbortSignal): Promise<void> {
     const [path, query] = splitTarget(req.url);
-    if (path !== "/mcp") throw new Refusal(404, "Not found.");
+    const { signIn } = this.settings;
+    const metadata = signIn && query === undefined && METADATA_PATHS.has(path) ? resourceMetadata(signIn) : null;
+    if (path !== "/mcp" && metadata === null) throw new Refusal(404, "Not found.");
     this.limitAddress(req);
+    if (metadata !== null) {
+      if (req.method !== "GET") throw new Refusal(405, "Only GET is supported.", { Allow: "GET" });
+      res.writeHead(200, { "Content-Type": "application/json" }).end(metadata);
+      return;
+    }
     if (req.method !== "POST") throw new Refusal(405, "Only POST is supported.", { Allow: "POST" });
     this.checkOrigin(req);
 
-    const key = query === undefined ? readMachineKey(req.rawHeaders) : null;
-    if (key === null) throw unauthorized("Send a machine user's key (sakoo_sk_mu_…) in one Authorization: Bearer header, and nowhere else.");
-    const keyHash = hashKey(key);
-    log.key = keyHash.slice(0, 8);
+    if (query !== undefined) throw this.authenticator.refuseHeader(req.headers.authorization !== undefined);
+    const presented = this.authenticator.read(req.rawHeaders);
+    log.key = shortHash(presented.hash);
     checkMessageHeaders(req);
 
-    assertAllowed(await beforeDeadline(this.authenticator.check(key, keyHash), signal));
-    this.limitKey(keyHash);
-    this.occupySlot(keyHash, res);
+    const caller = await beforeDeadline(this.authenticator.authenticate(presented), signal);
+    log.key = shortHash(caller.hash);
+    this.limitKey(caller.hash);
+    this.occupySlot(caller.hash, res);
 
     const bodySignal = AbortSignal.any([signal, AbortSignal.timeout(this.settings.bodyTimeoutMs)]);
-    const message = parseMessage(await readBody(req, this.settings.maxBodyBytes, bodySignal), key);
+    const message = parseMessage(await readBody(req, this.settings.maxBodyBytes, bodySignal), presented.secret);
     Object.assign(log, nameMessage(message));
-    await this.answer(req, res, message, key, signal);
+    const refusal = refuseHiddenTool(message, caller);
+    if (refusal) res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(refusal));
+    else await this.answer(req, res, message, presented, caller, signal);
   }
 
-  /** A server, a transport and an API client of its own for every request, so nothing can cross between keys. */
-  private async answer(req: IncomingMessage, res: ServerResponse, message: JSONRPCMessage, key: string, signal: AbortSignal): Promise<void> {
+  /** A server, a transport and an API client of its own for every request, so nothing can cross between callers. */
+  private async answer(
+    req: IncomingMessage,
+    res: ServerResponse,
+    message: JSONRPCMessage,
+    presented: PresentedSecret,
+    caller: Caller,
+    signal: AbortSignal,
+  ): Promise<void> {
     const closed = new Promise<void>((resolve) => {
       if (res.closed) resolve();
       else res.once("close", resolve);
     });
-    const server = createRemoteMcpServer(createApiClient(key, this.settings, signal));
+    // A client signs in again only after an HTTP 401. A machine key has no sign-in: its tool call says that the key ended.
+    const connectionEnd = new AbortController();
+    const onUnauthorized = caller.kind === "connection" ? () => connectionEnd.abort() : undefined;
+    const ended = new Promise<"ended">((resolve) => connectionEnd.signal.addEventListener("abort", () => resolve("ended"), { once: true }));
+
+    const server = createRemoteMcpServer(createApiClient(caller.apiKey, this.settings, { signal, onUnauthorized }), caller);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     // The transport builds a URL from the Host header; the client's value has no use here.
     req.headers.host = "localhost";
     try {
       await server.connect(transport);
-      await Promise.race([transport.handleRequest(req, res, message), closed]);
+      const first = await Promise.race([transport.handleRequest(req, res, message), closed, ended]);
+      if (first === "ended") throw await this.authenticator.endConnection(presented, caller.apiKey);
       await closed;
     } finally {
       await server.close();
@@ -190,13 +213,6 @@ function checkMessageHeaders({ headers }: IncomingMessage): void {
   }
 }
 
-function assertAllowed(decision: AccessDecision): void {
-  if (decision === "allowed") return;
-  if (decision === "invalid-key") throw unauthorized("The key is not valid.");
-  if (decision === "not-enabled") throw new Refusal(403, "The remote MCP server is not enabled for this account.");
-  throw new Refusal(503, "The key could not be checked. Try again in a moment.", { "Retry-After": "5" });
-}
-
 function beforeDeadline<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const onAbort = () => reject(new Refusal(504, "The request took too long."));
@@ -206,7 +222,8 @@ function beforeDeadline<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
-const unauthorized = (message: string) => new Refusal(401, message, { "WWW-Authenticate": "Bearer" });
+/** Enough to follow one caller through the log, and no use for anything else. */
+const shortHash = (hash: string) => hash.slice(0, 8);
 const tooManyRequests = (seconds: number) => new Refusal(429, "Too many requests.", { "Retry-After": String(seconds) });
 
 function refuseWhenLimited(waitSeconds: number): void {

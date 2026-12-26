@@ -1,5 +1,6 @@
 import { SakooCloudClient } from "@sakoocloud/sdk";
 import type { Settings } from "./settings.js";
+import { readUpstreamError } from "./upstream-error.js";
 
 /** Plain path segments only: no dots, percent signs, backslashes, queries, or absolute URLs. */
 const SAFE_PATH = /^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/;
@@ -15,16 +16,25 @@ interface OutgoingRequest {
 }
 
 interface HttpPlane {
-  interceptors: { request: { use: (onRequest: (request: OutgoingRequest) => OutgoingRequest) => unknown } };
+  interceptors: {
+    request: { use: (onRequest: (request: OutgoingRequest) => OutgoingRequest) => unknown };
+    response: { use: (onAnswer: undefined, onError: (error: unknown) => Promise<never>) => unknown };
+  };
+}
+
+interface ClientOptions {
+  /** Ends the client's requests together with the incoming one. */
+  signal?: AbortSignal;
+  /** Called when the API no longer accepts the key. The call that met it then never settles, so no tool answers for it. */
+  onUnauthorized?: () => void;
 }
 
 type ClientSettings = Pick<Settings, "apiUrl" | "upstreamTimeoutMs" | "maxUpstreamBytes">;
 
 /**
  * An SDK client for one key that can only reach the configured API: no redirects, no proxy, bounded time and size.
- * `signal` ends its requests together with the incoming one.
  */
-export function createApiClient(key: string, settings: ClientSettings, signal?: AbortSignal): SakooCloudClient {
+export function createApiClient(key: string, settings: ClientSettings, { signal, onUnauthorized }: ClientOptions = {}): SakooCloudClient {
   const { apiUrl, upstreamTimeoutMs, maxUpstreamBytes } = settings;
   const client = new SakooCloudClient({ apiUrl, accountUrl: apiUrl, token: key, requestTimeoutMs: upstreamTimeoutMs });
 
@@ -37,7 +47,16 @@ export function createApiClient(key: string, settings: ClientSettings, signal?: 
     request.proxy = false;
     return request;
   };
-  for (const plane of ["http", "account"]) httpPlane(client, plane).interceptors.request.use(restrict);
+  const onError = (error: unknown): Promise<never> => {
+    if (!onUnauthorized || readUpstreamError(error)?.status !== 401) return Promise.reject(error);
+    onUnauthorized();
+    return new Promise<never>(() => {});
+  };
+  for (const name of ["http", "account"]) {
+    const { request, response } = httpPlane(client, name).interceptors;
+    request.use(restrict);
+    response.use(undefined, onError);
+  }
   return client;
 }
 
@@ -58,7 +77,8 @@ function httpPlane(client: SakooCloudClient, name: string): HttpPlane {
 function isHttpPlane(value: unknown): value is HttpPlane {
   if (typeof value !== "function" || !("interceptors" in value)) return false;
   const { interceptors } = value;
-  if (typeof interceptors !== "object" || interceptors === null || !("request" in interceptors)) return false;
-  const { request } = interceptors;
-  return typeof request === "object" && request !== null && "use" in request && typeof request.use === "function";
+  if (typeof interceptors !== "object" || interceptors === null || !("request" in interceptors) || !("response" in interceptors)) return false;
+  return hasUse(interceptors.request) && hasUse(interceptors.response);
 }
+
+const hasUse = (value: unknown): boolean => typeof value === "object" && value !== null && "use" in value && typeof value.use === "function";
