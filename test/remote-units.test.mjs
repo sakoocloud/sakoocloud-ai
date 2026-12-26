@@ -35,10 +35,11 @@ test("the limiter counts per window and stays bounded", () => {
 test("bad configuration stops the start and names every problem", () => {
   assert.equal(loadSettings({}).apiUrl, "https://api.sakoocloud.ir/v1");
   assert.equal(loadSettings({ SAKOOCLOUD_API_URL: "https://api.example/v1/" }).apiUrl, "https://api.example/v1");
+  assert.equal(loadSettings({ SAKOOCLOUD_API_URL: "http://sakoocloud-api:3001" }).apiUrl, "http://sakoocloud-api:3001/v1");
   assert.deepEqual([...loadSettings({ MCP_ALLOWED_ORIGINS: "https://a.example, https://b.example" }).allowedOrigins], ["https://a.example", "https://b.example"]);
   for (const [name, value] of [
     ["PORT", "0"], ["PORT", "80a"], ["PORT", "-1"], ["PORT", "1e3"],
-    ["SAKOOCLOUD_API_URL", "http://api.example"], ["SAKOOCLOUD_API_URL", "https://u:p@api.example"], ["SAKOOCLOUD_API_URL", "nonsense"], ["SAKOOCLOUD_API_URL", "https://api.example/internal"],
+    ["SAKOOCLOUD_API_URL", "http://api.example"], ["SAKOOCLOUD_API_URL", "http://10.0.0.1"], ["SAKOOCLOUD_API_URL", "http://[fd00::1]"], ["SAKOOCLOUD_API_URL", "https://u:p@api.example"], ["SAKOOCLOUD_API_URL", "nonsense"], ["SAKOOCLOUD_API_URL", "https://api.example/internal"],
     ["MCP_ALLOWED_ORIGINS", "*"], ["MCP_ALLOWED_ORIGINS", "https://a.example/"], ["MCP_ALLOWED_ORIGINS", "null"],
     ["MCP_TRUSTED_PROXY_HOPS", "11"], ["MCP_KEY_REQUESTS_PER_MINUTE", "0"], ["MCP_REQUEST_TIMEOUT_MS", "5"],
   ]) assert.throws(() => loadSettings({ [name]: value }), new RegExp(name), `${name}=${value}`);

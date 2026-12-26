@@ -53,9 +53,11 @@ export function loadSettings(env: Record<string, string | undefined>): Settings 
 
 function parseApiUrl(raw: string, problems: string[]): string {
   const url = URL.canParse(raw) ? new URL(raw) : null;
-  const isSecure = url?.protocol === "https:" || (url?.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname));
+  // A name without a dot is a neighbour on the private network (a cluster service); no public site has one.
+  const isPrivateHost = url !== null && (LOOPBACK_HOSTS.has(url.hostname) || !/[.:]/.test(url.hostname));
+  const isSecure = url?.protocol === "https:" || (url?.protocol === "http:" && isPrivateHost);
   if (!url || !isSecure || url.username || url.password || url.search || url.hash || !/^\/(v1\/?)?$/.test(url.pathname)) {
-    problems.push("SAKOOCLOUD_API_URL must be an https:// address without a path, query or credentials (http:// only for localhost).");
+    problems.push("SAKOOCLOUD_API_URL must be an https:// address without a path, query or credentials (http:// only for localhost or a cluster service name).");
     return "";
   }
   return `${url.origin}/v1`;

@@ -477,7 +477,7 @@ process. It is not in the npm package.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PORT` | `8080` | Port to listen on |
-| `SAKOOCLOUD_API_URL` | `https://api.sakoocloud.ir` | The only API it calls; https, except for localhost |
+| `SAKOOCLOUD_API_URL` | `https://api.sakoocloud.ir` | The only API it calls; https, except for localhost or a cluster service name |
 | `MCP_ALLOWED_ORIGINS` | none | Comma-separated browser origins; a request without an `Origin` is accepted |
 | `MCP_TRUSTED_PROXY_HOPS` | `0` | Proxies in front that append to `X-Forwarded-For`. With `0` behind a proxy, all clients share one address limit |
 | `MCP_ADDRESS_REQUESTS_PER_MINUTE` | `300` | Limit per client address, before the key is read |
