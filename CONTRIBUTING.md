@@ -210,9 +210,19 @@ passes.
 
 ### Merging
 
-* PRs into `main`: **merged by the tech lead only**, with "Rebase and merge" (or "Squash and
-  merge" for a noisy branch). Promotions and back-syncs are the exception: always **"Create a merge
-  commit"** (§2).
+**Which merge button?** The PR decides, not taste. Rebase and squash give commits new ids; that is
+harmless for a branch you delete, and splits two branches that both live on.
+
+| PR | Button | `gh` |
+|---|---|---|
+| Your own branch (`feature/*`, `fix/*`, `hotfix/*`, `chore/*`, `docs/*`) into its target | **Rebase and merge** ("Squash and merge" for a noisy branch) | `gh pr merge --rebase` |
+| Promotion: `development → staging`, `staging → main` | **Create a merge commit**, always | `gh pr merge --merge` |
+| Back-sync PR: `main → staging`, `staging → development` | **Create a merge commit**, always | `gh pr merge --merge` |
+
+Rule of thumb: the source branch is deleted after the merge → rebase. It lives on → merge commit.
+Rebased a promotion by mistake? Do not force-push: open the back-sync PRs of §2 with a merge commit.
+
+* PRs into `main`: **merged by the tech lead only**.
 * PRs into `development`/`staging` (three-branch repos): merged by the author after the required approval.
 * Delete the branch after merge, and any worktree or temporary agent file made for it.
 * Three-branch repos: after any merge into `main` or `staging`, run the back-sync (§2). The merge is not
